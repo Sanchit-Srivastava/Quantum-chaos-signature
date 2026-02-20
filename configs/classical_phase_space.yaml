@@ -1,0 +1,208 @@
+# Classical Phase Space Configuration
+# ====================================
+# Generates phase space plots for the classical Quantum Kicked Top (QKT) system.
+# Trajectories can be rendered on a 2D (phi, theta) plane or on the 3D unit sphere.
+
+name: classical_phase_space
+output_dir: results
+workers: null
+seed: 42
+save_plots: true
+save_data: true
+verbose: false
+
+parameters:
+  # ===================
+  # Physics Parameters
+  # ===================
+  
+  # p: QKT precession parameter. Rotation angle = p * pi.
+  #    p=0.5 gives pi/2 rotation (mixed regular/chaotic regime)
+  p: 0.5
+  
+  # k (kappa): Kick strength / chaoticity parameter.
+  #    k=0: integrable (regular orbits)
+  #    k~2-3: mixed phase space
+  #    k>5: strongly chaotic
+  k: 2.5
+  
+  # n_iterations: Number of map iterations per initial condition.
+  #    Higher values trace out more of each orbit.
+  n_iterations: 300
+  
+  # grid_size: Number of initial conditions per axis (total = grid_size^2).
+  #    Higher values show finer phase space structure but slower to compute.
+  grid_size: 20
+
+  # ===================
+  # General Plot Options
+  # ===================
+  
+  # plot_initial: Whether to mark initial conditions on the plot.
+  plot_initial: false
+  
+  # plot_geometry: "plane" for 2D (phi, theta) plot, "sphere" for 3D unit sphere.
+  #    Aliases: "2d"/"flat"/"rect" -> plane, "3d"/"spherical" -> sphere
+  plot_geometry: sphere
+  
+  # marker_size: Size of scatter points (used in plane plot and sphere "points" style).
+  marker_size: 0.5
+  
+  # marker_alpha: Transparency of points in plane plot (0=invisible, 1=opaque).
+  marker_alpha: 0.5
+
+  # ========================
+  # Sphere Trajectory Style
+  # ========================
+  
+  # sphere_style: How to render trajectories on the sphere.
+  #    "points" - Individual dots at each iteration
+  #    "lines"  - Connected line segments showing orbit paths
+  #    "both"   - Both points and lines overlaid
+  sphere_style: points
+  
+  # sphere_grid_stride: Plot every Nth initial condition per axis.
+  #    stride=1: all grid_size^2 trajectories
+  #    stride=2: every other point -> (grid_size/2)^2 trajectories
+  #    Higher values reduce clutter but show less structure.
+  sphere_grid_stride: 1
+  
+  # sphere_cmap: Matplotlib colormap for distinguishing trajectories.
+  #    Good options: "hsv", "rainbow", "tab20", "viridis"
+  sphere_cmap: hsv
+  
+  # sphere_point_size: Size of points when sphere_style includes "points".
+  sphere_point_size: 1.0
+  
+  # sphere_point_alpha: Transparency of points (0-1).
+  sphere_point_alpha: 0.6
+  
+  # sphere_line_width: Width of trajectory lines when sphere_style includes "lines".
+  sphere_line_width: 0.5
+  
+  # sphere_line_alpha: Transparency of lines (0-1).
+  sphere_line_alpha: 0.55
+  
+  # sphere_traj_radius_offset: Lift trajectories off sphere surface by this amount.
+  #    Helps trajectories remain visible when surface is opaque.
+  #    Typical values: 0.01-0.05
+  sphere_traj_radius_offset: 0.02
+
+  # ========================
+  # Sphere Reference Surface
+  # ========================
+  
+  # sphere_surface: Whether to draw a solid sphere surface.
+  #    Set to false for "trajectory-only" mode where only orbits are visible.
+  sphere_surface: true
+  
+  # sphere_surface_color: Color of the sphere surface.
+  #    Can be named color ("white"), hex ("#ffffff"), or grayscale ("0.93").
+  sphere_surface_color: "0.93"
+  
+  # sphere_surface_alpha: Transparency of sphere surface (0-1).
+  #    0.0: fully transparent (surface invisible)
+  #    0.2-0.4: semi-transparent (trajectories visible through)
+  #    1.0: fully opaque (hides back-side trajectories)
+  sphere_surface_alpha: 0.4
+  
+  # sphere_surface_shade: Whether to apply lighting/shading to surface.
+  sphere_surface_shade: true
+  
+  # sphere_surface_n_longitude: Mesh resolution (longitude lines) for surface.
+  sphere_surface_n_longitude: 80
+  
+  # sphere_surface_n_latitude: Mesh resolution (latitude lines) for surface.
+  sphere_surface_n_latitude: 40
+
+  # ========================
+  # Sphere Wireframe
+  # ========================
+  
+  # sphere_wireframe: Whether to draw a wireframe grid on the sphere.
+  #    Provides spatial reference without fully occluding trajectories.
+  sphere_wireframe: false
+  
+  # sphere_wireframe_alpha: Transparency of wireframe lines (0-1).
+  sphere_wireframe_alpha: 0.18
+  
+  # sphere_wireframe_n_longitude: Number of longitude lines in wireframe.
+  sphere_wireframe_n_longitude: 24
+  
+  # sphere_wireframe_n_latitude: Number of latitude lines in wireframe.
+  sphere_wireframe_n_latitude: 12
+
+  # ========================
+  # Sphere Silhouette (NEW)
+  # ========================
+  # Draws a circular rim outline showing the sphere's edge from the current viewpoint.
+  # Provides clean spatial context without occluding any trajectories.
+  
+  # sphere_silhouette: Whether to draw the silhouette rim.
+  sphere_silhouette: true
+  
+  # sphere_silhouette_color: Color of the silhouette line.
+  sphere_silhouette_color: "0.3"
+  
+  # sphere_silhouette_alpha: Transparency of silhouette (0-1).
+  sphere_silhouette_alpha: 0.5
+  
+  # sphere_silhouette_linewidth: Width of the silhouette line.
+  sphere_silhouette_linewidth: 1.5
+
+  # ========================
+  # Depth-Based Shading (NEW)
+  # ========================
+  # Fades trajectories based on their orientation relative to the viewer.
+  # Front-facing points are more visible, back-facing points fade out.
+  # Creates natural 3D depth perception without hiding data.
+  
+  # sphere_depth_shading: Whether to enable depth-based alpha modulation.
+  sphere_depth_shading: true
+  
+  # sphere_depth_alpha_front: Alpha multiplier for front-facing points (0-1).
+  #    Points directly facing the viewer get this alpha.
+  sphere_depth_alpha_front: 1.0
+  
+  # sphere_depth_alpha_back: Alpha multiplier for back-facing points (0-1).
+  #    Points facing away from viewer get this alpha.
+  #    Set to 0 to completely hide back-side trajectories.
+  sphere_depth_alpha_back: 0.05
+
+  # ========================
+  # Hemisphere Filter (NEW)
+  # ========================
+  # Only display trajectory points in a specified hemisphere.
+  # Useful for "cutaway" views that reveal internal structure.
+  
+  # sphere_hemisphere_filter: Which hemisphere to show.
+  #    "all"   - Show all points (default, no filtering)
+  #    "front" - Only points facing the viewer (dot product with view > 0)
+  #    "back"  - Only points facing away from viewer
+  #    "upper" - Only points with z > 0 (north hemisphere)
+  #    "lower" - Only points with z < 0 (south hemisphere)
+  sphere_hemisphere_filter: front
+
+  # ========================
+  # View Configuration
+  # ========================
+  
+  # sphere_view_elev: Camera elevation angle in degrees.
+  #    0 = looking at equator, 90 = looking down from north pole
+  # sphere_view_elev: 20.0
+  sphere_view_elev: 45
+  
+  # sphere_view_azim: Camera azimuth angle in degrees.
+  #    Controls horizontal rotation around the sphere.
+  # sphere_view_azim: 45.0
+  sphere_view_azim: 90
+  
+  # sphere_view_layout: How many views to show.
+  #    "single" - One view
+  #    "dual"   - Two views (front and back, 180 degrees apart)
+  #    "quad"   - Four views (90 degrees apart)
+  sphere_view_layout: quad
+  
+  # sphere_ortho: Use orthographic projection (true) vs perspective (false).
+  #    Orthographic preserves parallel lines and is better for scientific viz.
+  sphere_ortho: true

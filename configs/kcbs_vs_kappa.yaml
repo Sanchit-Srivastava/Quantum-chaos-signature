@@ -1,0 +1,23 @@
+name: kcbs_vs_kappa
+seed: 123
+
+# Output directory is controlled by the unified runner (results/YYYY-MM-DD/kcbs_vs_kappa)
+
+params:
+  p: 0.5
+  kmin: 0.1
+  kmax: 4
+  Nk: 100
+  steps: 100
+  tol: 0.01
+
+  sampling_method: haar
+  n_samples: 500
+
+  mode: soft_binary
+  soft_width: 0.05
+
+  kcbs_trials: 3
+
+  save_plot: true
+  show_plot: false

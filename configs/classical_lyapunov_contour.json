@@ -1,0 +1,19 @@
+{
+  "name": "classical_lyapunov_contour",
+  "output_dir": "results",
+  "workers": null,
+  "seed": 42,
+  "save_plots": true,
+  "save_data": true,
+  "verbose": false,
+  "parameters": {
+    "p": 0.7,
+    "k": 2.5,
+    "n_iterations": 500,
+    "transient": 100,
+    "resolution": 200,
+    "theta_range": [0.0, 3.141592653589793],
+    "phi_range": [-3.141592653589793, 3.141592653589793],
+    "eps": 1e-8
+  }
+}

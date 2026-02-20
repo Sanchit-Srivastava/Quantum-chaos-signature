@@ -1,0 +1,22 @@
+{
+  "name": "average_contour",
+  "output_dir": "results",
+  "workers": 10,
+  "seed": 42,
+  "save_plots": true,
+  "save_data": true,
+  "verbose": true,
+  "parameters": {
+    "p": 0.5,
+    "k": 2.3,
+    "n_iterations": 100,
+    "resolution": 100,
+    "warm_start": false,
+    "warm_start_cells": false,
+    "tol": 0.01,
+    "normalization_order": "per_step_normalize",
+    "step_selection": "even",
+    "start_fraction": 0.0,
+    "end_fraction": 0.0
+  }
+}

@@ -1,0 +1,25 @@
+name: kcbs_vs_kappa
+seed: 123
+
+# Smoke test: fast validation with reduced resolution.
+# For production runs, use configs/kcbs_vs_kappa.yaml.
+
+params:
+  p: 0.5
+  kmin: 0.1
+  kmax: 4
+  Nk: 7
+
+  steps: 5
+  tol: 0.01
+
+  sampling_method: haar
+  n_samples: 20
+
+  mode: soft_binary
+  soft_width: 0.05
+
+  kcbs_trials: 2
+
+  save_plot: true
+  show_plot: false
