@@ -111,8 +111,6 @@ tests/            # Unit and validation tests
 - **K_hybrid metric**: K_std * (1 - regularity_temporal), where regularity detects period-4 pairing and fixed-point alternation.
 - **Soft-binary counting**: Logistic-weighted indicator around S = 2 + tol, averaged over Haar-sampled initial states and time steps.
 
-See `docs/PHYSICS_BACKGROUND.md` for the full physics reference.
-
 ## How the Experiments Relate
 
 The six experiments provide complementary views of contextuality and chaos:
@@ -143,6 +141,10 @@ If you use this code in your research, please cite:
 }
 ```
 
+## Development History
+
+This repo is a subset of a larger, private repo. Please refer to `docs/HISTORY.md` for the git log of the private repo, and request the author for any specific code not in this repo that you may want to access.
+
 ## License
 
-[License to be added]
+MIT
