@@ -2,7 +2,7 @@
 
 Code accompanying the paper:
 
-> **Quantum Contextuality and Chaos in the Quantum Kicked Top**
+> **Contextuality and Chaos**
 > Srivastava & Ghose, [arXiv:2503.13886](https://arxiv.org/abs/2503.13886)
 
 This repository implements the numerical experiments used to study the relationship between quantum contextuality (specifically KCBS inequality violations) and quantum chaos in the Quantum Kicked Top (QKT) model at spin j=1 (qutrit).
