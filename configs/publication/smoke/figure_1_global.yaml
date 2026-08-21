@@ -1,0 +1,26 @@
+profile: smoke
+experiment: global_soft_occupancy
+seed: 123
+workers: 1
+require_complete_optimization: true
+output_dir: results/smoke/figure_1
+plot_formats: [png]
+
+parameters:
+  p: 0.5
+  kappa_min: 0.1
+  kappa_max: 0.2
+  n_kappa: 2
+  n_steps: 2
+  n_samples: 2
+  soft_threshold_offset: 0.01
+  soft_width: 0.05
+  common_samples: false
+  kcbs:
+    n_trials: 2
+    score_kind: raw
+    optimizer_ftol: 1.0e-6
+    beta_threshold_offset: 0.0
+    clip_beta: true
+    max_adjacent_overlap: 1.0e-3
+    warm_start: false

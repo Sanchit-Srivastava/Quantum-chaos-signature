@@ -1,0 +1,21 @@
+cff-version: 1.2.0
+message: "Please cite this software and the associated paper."
+title: "Contextuality as a Dynamical Signature of Chaos: Reproduction Code"
+type: software
+version: 0.1.0
+license: MIT
+authors:
+  - family-names: Srivastava
+    given-names: Sanchit
+  - family-names: Ghose
+    given-names: Shohini
+repository-code: "https://github.com/Sanchit-Srivastava/Quantum-chaos-signature"
+preferred-citation:
+  type: article
+  title: "Contextuality as a Dynamical Signature of Chaos"
+  authors:
+    - family-names: Srivastava
+      given-names: Sanchit
+    - family-names: Ghose
+      given-names: Shohini
+  year: 2026

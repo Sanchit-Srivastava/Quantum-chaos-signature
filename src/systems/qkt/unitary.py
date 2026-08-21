@@ -21,6 +21,11 @@ from ...utils.cache import (
 
 _ENABLE_CACHE = os.environ.get("CONTEXTUALITY_CACHE", "1") != "0"
 
+# The code uses the dimensionless precession parameter p, with physical
+# rotation angle alpha = pi * p. For spin 1, alpha has period 2*pi, so p has
+# period 2.
+_PRECESSION_PERIOD = 2.0
+
 # simple caches (registered below)
 _U_once_cache: dict[tuple[float, float], np.ndarray] = {}
 _Sz_cache: np.ndarray | None = None
@@ -73,15 +78,16 @@ def _get_Ukick(k: float) -> np.ndarray:
 def U_qkt(p: float, k: float, n: int) -> np.ndarray:
     """Return (U_once)^n for the quantum kicked top.
 
-    Periodicity: The rotation part is 2π-periodic in p, so we normalize p into
-    [0, 2π) before forming the cache key to avoid duplicate entries for p+2πm.
-    The kick strength k is NOT normalized (its physical periodicity differs and
-    forcing wrap could conflate distinct dynamics if phases matter). We still
-    round k for stable float keys.
+    The dimensionless precession parameter ``p`` gives the physical rotation
+    angle ``pi * p``. For the spin-1 representation used here, the rotation is
+    therefore periodic under ``p -> p + 2m``. We normalize ``p`` into ``[0, 2)``
+    before forming the cache key. The kick strength ``k`` is not normalized;
+    forcing a wrap could conflate distinct dynamics when phases matter. We
+    still round ``k`` for stable float keys.
 
-    Note: The rotation angle p is multiplied by π in the unitary evolution.
+    Note: This period is specific to the integer-spin (j=1) implementation.
     """
-    p_norm = _norm_angle(float(p))  # canonical 2π wrapping
+    p_norm = _norm_angle(float(p), period=_PRECESSION_PERIOD)
     key = (_round_angle(p_norm), _round_angle(float(k)))
     if _ENABLE_CACHE:
         U_once = _U_once_cache.get(key)

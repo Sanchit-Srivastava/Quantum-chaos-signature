@@ -1,0 +1,17 @@
+profile: manuscript_equations_2026_05_reconstruction
+provenance_status: rendered_asset_recovered_but_raw_run_missing
+experiment: classical_phase_space
+seed: 42
+workers: 1
+output_dir: results/submitted_2026_05/figure_2a
+figure_name: figure_2a
+plot_formats: [png]
+plot_dpi: 300
+
+parameters:
+  p: 0.5
+  kappa: 0.1
+  grid_size: 17
+  n_steps: 400
+  marker_size: 0.25
+  marker_alpha: 0.25

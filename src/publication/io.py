@@ -1,0 +1,210 @@
+"""Plain-file input and output for the manuscript calculations."""
+
+from __future__ import annotations
+
+import csv
+from dataclasses import asdict, is_dataclass
+from hashlib import sha256
+import json
+from pathlib import Path
+from typing import Any, Mapping
+
+import numpy as np
+import yaml
+
+
+REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
+_RESULT_SUFFIXES = {".npz", ".json", ".yaml", ".csv", ".pdf", ".png"}
+
+
+def resolve_path(path: str | Path) -> Path:
+    """Resolve a path from the repository root."""
+
+    value = Path(path).expanduser()
+    if not value.is_absolute():
+        value = REPOSITORY_ROOT / value
+    return value.resolve()
+
+
+def load_config(path: str | Path) -> dict[str, Any]:
+    """Load a YAML calculation file."""
+
+    config_path = resolve_path(path)
+    if config_path.suffix.lower() not in {".yaml", ".yml"}:
+        raise ValueError("calculation files must use YAML")
+    if not config_path.is_file():
+        raise FileNotFoundError(f"config file not found: {config_path}")
+    payload = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    if not isinstance(payload, dict):
+        raise ValueError("config must contain a top-level mapping")
+    return payload
+
+
+def jsonable(value: Any) -> Any:
+    """Convert NumPy and dataclass values to ordinary JSON values."""
+
+    if is_dataclass(value):
+        return jsonable(asdict(value))
+    if isinstance(value, Mapping):
+        return {str(key): jsonable(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [jsonable(item) for item in value]
+    if isinstance(value, Path):
+        return str(value)
+    if isinstance(value, np.ndarray):
+        return jsonable(value.tolist())
+    if isinstance(value, np.generic):
+        return jsonable(value.item())
+    if isinstance(value, float) and not np.isfinite(value):
+        return None
+    return value
+
+
+def file_sha256(path: str | Path) -> str:
+    """Return the SHA-256 checksum of a file."""
+
+    digest = sha256()
+    with Path(path).open("rb") as handle:
+        for block in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def load_data(path: str | Path) -> dict[str, np.ndarray]:
+    """Load a NumPy result bundle without allowing pickled objects."""
+
+    data_path = resolve_path(path)
+    if not data_path.is_file():
+        raise FileNotFoundError(f"input data not found: {data_path}")
+    with np.load(data_path, allow_pickle=False) as data:
+        return {name: data[name] for name in data.files}
+
+
+def write_json(path: str | Path, payload: Any) -> Path:
+    """Write an indented JSON file."""
+
+    output = Path(path)
+    output.write_text(
+        json.dumps(jsonable(payload), indent=2, sort_keys=True, allow_nan=False) + "\n",
+        encoding="utf-8",
+    )
+    return output
+
+
+def write_data(path: str | Path, arrays: Mapping[str, Any]) -> Path:
+    """Write numeric arrays to a compressed NumPy file."""
+
+    prepared: dict[str, np.ndarray] = {}
+    for name, value in arrays.items():
+        array = np.asarray(value)
+        if array.dtype == object:
+            raise TypeError(f"data field {name!r} would require an object array")
+        prepared[str(name)] = array
+    output = Path(path)
+    np.savez_compressed(output, **prepared)
+    return output
+
+
+def write_csv(path: str | Path, columns: Mapping[str, Any]) -> Path:
+    """Write equal-length scalar columns as a conventional CSV table."""
+
+    names = list(columns)
+    values = [np.asarray(columns[name]).reshape(-1) for name in names]
+    if not names or len({value.size for value in values}) != 1:
+        raise ValueError("CSV columns must be nonempty and have equal lengths")
+    if any(value.dtype == object for value in values):
+        raise TypeError("CSV columns must contain ordinary scalars")
+    output = Path(path)
+    with output.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(names)
+        for row in zip(*values, strict=True):
+            cells = []
+            for value in row:
+                item = value.item() if isinstance(value, np.generic) else value
+                cells.append(
+                    ""
+                    if isinstance(item, float) and not np.isfinite(item)
+                    else item
+                )
+            writer.writerow(cells)
+    return output
+
+
+def _prepare_output(path: Path, overwrite: bool) -> None:
+    """Create an output directory, removing only known result files if requested."""
+
+    if path == REPOSITORY_ROOT or path in REPOSITORY_ROOT.parents:
+        raise ValueError(
+            "output_dir cannot be the repository root or one of its parents"
+        )
+    try:
+        relative = path.relative_to(REPOSITORY_ROOT)
+    except ValueError:
+        pass
+    else:
+        if not relative.parts or relative.parts[0] != "results":
+            raise ValueError(
+                "output directories inside the repository must be in results/"
+            )
+    if path.is_symlink() or (path.exists() and not path.is_dir()):
+        raise ValueError(f"output_dir is not an ordinary directory: {path}")
+    if path.exists() and any(path.iterdir()):
+        if not overwrite:
+            raise FileExistsError(f"output directory is not empty: {path}")
+        unknown = [
+            child.name
+            for child in path.iterdir()
+            if not child.is_file() or child.suffix.lower() not in _RESULT_SUFFIXES
+        ]
+        if unknown:
+            raise FileExistsError(
+                "output directory contains files not created by this workflow: "
+                + ", ".join(sorted(unknown))
+            )
+        for child in path.iterdir():
+            child.unlink()
+    path.mkdir(parents=True, exist_ok=True)
+
+
+def save_results(
+    config: Mapping[str, Any],
+    arrays: Mapping[str, Any],
+    summary: Mapping[str, Any],
+    figures: Mapping[str, Any],
+    tables: Mapping[str, Mapping[str, Any]],
+    *,
+    overwrite: bool = False,
+) -> Path:
+    """Save one calculation using YAML, NPZ, JSON, CSV, and figure files."""
+
+    output = resolve_path(config.get("output_dir", "results/run"))
+    _prepare_output(output, overwrite)
+    (output / "config.yaml").write_text(
+        yaml.safe_dump(jsonable(config), sort_keys=False), encoding="utf-8"
+    )
+    write_data(output / "data.npz", arrays)
+    write_json(output / "summary.json", summary)
+    for name, columns in tables.items():
+        write_csv(output / f"{name}.csv", columns)
+
+    formats = config.get("plot_formats", ["pdf"])
+    if isinstance(formats, str):
+        formats = [formats]
+    dpi = int(config.get("plot_dpi", 300))
+    try:
+        for name, figure in figures.items():
+            for suffix in formats:
+                extension = str(suffix).lower().lstrip(".")
+                if extension not in {"pdf", "png"}:
+                    raise ValueError("plot_formats may contain only pdf and png")
+                figure.savefig(
+                    output / f"{name}.{extension}", dpi=dpi, bbox_inches="tight"
+                )
+    finally:
+        if figures:
+            import matplotlib.pyplot as plt
+
+            for figure in figures.values():
+                plt.close(figure)
+    return output
