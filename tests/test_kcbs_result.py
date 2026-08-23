@@ -170,6 +170,35 @@ def test_optional_numba_loader_handles_missing_dependency(monkeypatch):
     assert kcbs_opt._load_numba_objective() is None
 
 
+def test_failed_trials_retain_finite_terminal_parameters(monkeypatch):
+    endpoint = np.linspace(0.0, 1.0, 10)
+
+    def fake_minimize(_objective, initial_params, *args, **kwargs):
+        del initial_params, args, kwargs
+        return SimpleNamespace(
+            success=False,
+            fun=-1.0,
+            x=endpoint.copy(),
+            status=1,
+            message="iteration limit",
+            nit=2,
+            nfev=3,
+            njev=2,
+        )
+
+    monkeypatch.setattr(kcbs_opt, "minimize", fake_minimize)
+    monkeypatch.setattr(kcbs_opt, "_HAS_NUMBA", False)
+    result = kcbs_opt.kcbs_violation_result(
+        np.eye(3) / 3.0, n_trials=1, seed=4, profile=False
+    )
+
+    assert result.status == "fail"
+    assert result.trial_success == (False,)
+    np.testing.assert_array_equal(result.trial_terminal_params[0], endpoint)
+    payload = result.to_dict(include_starts=True)
+    assert payload["trial_terminal_params"] == [endpoint.tolist()]
+
+
 @pytest.mark.parametrize("use_gradient", [True, False])
 def test_ftol_is_validated_and_forwarded_to_both_optimizer_paths(
     monkeypatch, use_gradient

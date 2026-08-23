@@ -15,6 +15,7 @@ parameters:
   deduplicate_sphere: true
   store_time_series: true
   kcbs:
+    constraint_policy: penalty_gate
     n_trials: 2
     score_kind: raw
     optimizer_ftol: 1.0e-6

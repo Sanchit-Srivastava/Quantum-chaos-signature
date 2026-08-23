@@ -376,6 +376,11 @@ def run_global(config: dict, seed: int, workers: int) -> tuple[dict, dict, dict,
     width = float(params["soft_width"])
     common_samples = bool(params.get("common_samples", True))
     kcbs = KCBSSettings.from_mapping(params["kcbs"])
+    if kcbs.constraint_policy == "feasible_slsqp":
+        raise ValueError(
+            "feasible_slsqp candidate configs currently support only "
+            "hybrid_phase_space"
+        )
 
     arrays = soft_occupancy_sweep(
         p,
@@ -398,28 +403,46 @@ def run_global(config: dict, seed: int, workers: int) -> tuple[dict, dict, dict,
             "soft_width": width,
         }
     )
+    completion_failure = None
     if bool(config.get("require_complete_optimization", False)):
-        require_complete_optimization(
-            "global sweep",
-            arrays["optimizer_valid_fraction"],
-            {
-                "soft_occupancy": arrays["soft_occupancy"],
-                "stderr": arrays["stderr"],
-            },
-        )
+        try:
+            require_complete_optimization(
+                "global sweep",
+                arrays["optimizer_valid_fraction"],
+                {
+                    "soft_occupancy": arrays["soft_occupancy"],
+                    "stderr": arrays["stderr"],
+                },
+            )
+        except RuntimeError as exc:
+            completion_failure = str(exc)
 
     summary = {
+        "paper_quality_status": (
+            "failed" if completion_failure is not None else "complete"
+        ),
+        "paper_quality_failure": completion_failure,
         "soft_occupancy": scalar_summary(arrays["soft_occupancy"]),
         "minimum_optimizer_valid_fraction": float(
             np.min(arrays["optimizer_valid_fraction"])
         ),
         "kcbs_settings": kcbs,
     }
-    figures = {
-        str(config.get("figure_name", "figure_1")): plot_soft_occupancy(
-            kappas, arrays["soft_occupancy"], arrays["stderr"]
+    figures = {}
+    try:
+        figures[str(config.get("figure_name", "figure_1"))] = (
+            plot_soft_occupancy(
+                kappas, arrays["soft_occupancy"], arrays["stderr"]
+            )
         )
-    }
+    except Exception as exc:
+        reason = f"figure plot failed: {type(exc).__name__}: {exc}"
+        previous = summary.get("paper_quality_failure")
+        summary["paper_quality_status"] = "failed"
+        summary["paper_quality_failure"] = (
+            f"{previous}; {reason}" if previous else reason
+        )
+        summary["figure_plot_error"] = f"{type(exc).__name__}: {exc}"
     tables = {
         "curve": {
             "kappa": kappas,

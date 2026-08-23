@@ -4,8 +4,16 @@
 from __future__ import annotations
 
 import argparse
+import json
+import os
 
-from src.publication.runner import run_publication_config
+
+THREAD_LIMIT_VARIABLES = (
+    "OPENBLAS_NUM_THREADS",
+    "OMP_NUM_THREADS",
+    "MKL_NUM_THREADS",
+    "NUMBA_NUM_THREADS",
+)
 
 
 def main() -> None:
@@ -18,7 +26,30 @@ def main() -> None:
         action="store_true",
         help="replace existing result files in the output directory",
     )
+    parser.add_argument(
+        "--preflight-only",
+        action="store_true",
+        help="check the output target and storage estimate without calculating",
+    )
     args = parser.parse_args()
+
+    for name in THREAD_LIMIT_VARIABLES:
+        os.environ[name] = "1"
+
+    from src.publication.runner import (
+        preflight_publication_config,
+        run_publication_config,
+    )
+
+    if args.preflight_only:
+        report = preflight_publication_config(
+            args.config,
+            output_dir=args.output_dir,
+            workers=args.workers,
+            overwrite=args.overwrite,
+        )
+        print(json.dumps(report, indent=2, sort_keys=True))
+        return
 
     output = run_publication_config(
         args.config,

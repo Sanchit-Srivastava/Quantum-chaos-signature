@@ -35,7 +35,9 @@ U = exp(-i κ J_z² / 2) exp(-i π p J_y).
 
 KCBS optimizations use five rank-one projectors, a quadratic adjacent-orthogonality
 penalty of 1000, an analytic gradient, L-BFGS-B with `ftol=1e-6`, and independent
-multi-start initializations. The saved data keep four quantities distinct:
+multi-start initializations. This method is now named `penalty_gate` explicitly in
+the `submitted_2026_05` equation-reconstruction configs. The saved data keep four
+quantities distinct:
 
 - the raw KCBS sum;
 - the penalized objective selected by the optimizer;
@@ -47,6 +49,28 @@ is stored as missing rather than being counted as a noncontextual state. The glo
 score then averages each state's valid times and averages the state means. This equals
 the fixed-denominator estimator in Equation (11) only when every optimization is
 valid, so paper-quality runs require a valid fraction of one.
+
+## Candidate feasible KCBS calculation
+
+The penalty-gate policy is not being replaced silently as the definition of the
+KCBS maximum. Additional starts or tighter L-BFGS-B settings can improve numerical
+residuals, but they do not impose exact feasibility.
+
+The repository therefore includes a separate `feasible_slsqp` candidate. It keeps
+the penalty optimizer as a deterministic initializer, refines each finite endpoint
+with ten explicit Cartesian equality constraints, applies independent feasibility,
+stationarity, rank, conditioning, and bound checks, and requires two starts to
+replicate the largest accepted branch. This is a possible scientific replacement,
+not a neutral cleanup of the equation-based baseline. The candidate configs and
+their paired output fields are provided so that its numerical behavior and effect
+on the reported field can be reviewed directly.
+
+No submitted config has been switched to this method. Candidate configs live under
+`configs/publication/candidate_feasible/`, save to separate directories, and are
+marked as work in progress. Each candidate hybrid run retains its matched first-
+block penalty initializer and produces initializer, feasible, difference, and gate-
+validity maps. The resulting plots are intended to support the author decision about
+whether a full methodological replacement is warranted.
 
 ### Figure 1
 
@@ -167,6 +191,23 @@ calculation.
 A nonempty destination is reused only with `--overwrite`. Even then, the command
 removes only files with the known result suffixes; it refuses a directory containing
 other files or subdirectories.
+
+The runner performs this destination validation before the numerical work. It also
+checks write access and conservative disk headroom using the declared result schema.
+The full 200 by 200, 200-step feasible hybrid config has a preflight estimate of
+about 1.24 GB and requires about 2.48 GB free. These are conservative headroom
+figures rather than a claim about the final compressed size.
+
+Use `run_publication.py CONFIG --preflight-only` to print the resolved destination,
+estimated result bytes, required free space, and current free space without starting
+the calculation.
+
+If a calculation finishes but fails a required completeness or plotting check, the
+runner saves its numerical arrays, effective config, summary, tables, and any
+available plots as a failed diagnostic bundle before raising an error. Figure-saving
+errors also mark an already-written bundle as failed. The public runner does not
+checkpoint unfinished trajectories, so an unexpected process or machine failure
+still requires restarting that config.
 
 For long calculations, keep `data.npz` even if only the rendered plot is used in the
 manuscript. Replotting does not repeat the simulation:

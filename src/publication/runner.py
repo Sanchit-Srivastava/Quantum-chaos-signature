@@ -15,7 +15,7 @@ from .classical import run_classical
 from .controls import run_controls
 from .global_sweep import run_global
 from .hybrid import run_hybrid
-from .io import load_config, resolve_path, save_results
+from .io import load_config, preflight_output, resolve_path, save_results
 from .validation import run_validation
 
 
@@ -30,15 +30,12 @@ RUNNERS: dict[str, RunFunction] = {
 }
 
 
-def run_publication_config(
+def _effective_config(
     config_path: str | Path,
     *,
     output_dir: str | Path | None = None,
     workers: int | None = None,
-    overwrite: bool = False,
-) -> Path:
-    """Run one YAML calculation and save its data, tables, and figures."""
-
+) -> dict:
     config = load_config(config_path)
     experiment = str(config.get("experiment", ""))
     if experiment not in RUNNERS:
@@ -56,12 +53,49 @@ def run_publication_config(
             effective["output_dir"] = str(output)
     resolved_workers = int(config.get("workers", 1) if workers is None else workers)
     effective["workers"] = resolved_workers
-    seed = int(config.get("seed", 0))
+    return effective
+
+
+def preflight_publication_config(
+    config_path: str | Path,
+    *,
+    output_dir: str | Path | None = None,
+    workers: int | None = None,
+    overwrite: bool = False,
+) -> dict[str, int | str]:
+    """Validate one calculation target and report storage headroom."""
+
+    effective = _effective_config(
+        config_path, output_dir=output_dir, workers=workers
+    )
+    return preflight_output(effective, overwrite=overwrite)
+
+
+def run_publication_config(
+    config_path: str | Path,
+    *,
+    output_dir: str | Path | None = None,
+    workers: int | None = None,
+    overwrite: bool = False,
+) -> Path:
+    """Run one YAML calculation and save its data, tables, and figures."""
+
+    effective = _effective_config(
+        config_path, output_dir=output_dir, workers=workers
+    )
+    experiment = str(effective["experiment"])
+    resolved_workers = int(effective["workers"])
+    seed = int(effective.get("seed", 0))
+    preflight = preflight_output(effective, overwrite=overwrite)
+    effective["output_preflight"] = {
+        "estimated_result_bytes": preflight["estimated_result_bytes"],
+        "minimum_free_bytes": preflight["minimum_free_bytes"],
+    }
 
     arrays, summary, figures, tables = RUNNERS[experiment](
         effective, seed, resolved_workers
     )
-    return save_results(
+    output = save_results(
         effective,
         arrays,
         summary,
@@ -69,3 +103,7 @@ def run_publication_config(
         tables,
         overwrite=overwrite,
     )
+    if summary.get("paper_quality_status") == "failed":
+        reason = str(summary.get("paper_quality_failure", "incomplete result"))
+        raise RuntimeError(f"{reason}; diagnostic bundle saved to {output}")
+    return output

@@ -12,6 +12,7 @@ CLASSICAL_BOUND = 2.0
 KCBS_NORMALIZATION = float(np.sqrt(5.0) - CLASSICAL_BOUND)
 
 ScoreKind = Literal["raw", "penalized"]
+ConstraintPolicy = Literal["penalty_gate", "feasible_slsqp"]
 
 
 @dataclass(frozen=True)
@@ -19,16 +20,33 @@ class KCBSSettings:
     """Settings that determine how a KCBS optimization is interpreted."""
 
     n_trials: int = 5
+    constraint_policy: ConstraintPolicy = "penalty_gate"
     score_kind: ScoreKind = "raw"
     optimizer_ftol: float = 1e-6
     beta_threshold_offset: float = 0.0
     clip_beta: bool = True
     max_adjacent_overlap: float | None = 1e-3
     warm_start: bool = False
+    maximum_trials: int = 20
+    retry_block_size: int = 5
+    constrained_ftol: float = 1e-12
+    constrained_maxiter: int = 1000
+    feasibility_tolerance: float = 1e-10
+    stationarity_tolerance: float = 1e-6
+    bound_tolerance: float = 1e-9
+    replication_tolerance: float = 1e-8
+    minimum_replicates: int = 2
+    smallest_singular_value_guard: float = 1e-8
+    condition_number_guard: float = 1e8
+    initializer_comparison_gate: float = 1e-3
 
     def __post_init__(self) -> None:
         if self.n_trials < 1:
             raise ValueError("n_trials must be at least 1")
+        if self.constraint_policy not in {"penalty_gate", "feasible_slsqp"}:
+            raise ValueError(
+                "constraint_policy must be 'penalty_gate' or 'feasible_slsqp'"
+            )
         if self.score_kind not in {"raw", "penalized"}:
             raise ValueError("score_kind must be 'raw' or 'penalized'")
         if self.optimizer_ftol <= 0:
@@ -37,6 +55,41 @@ class KCBSSettings:
             raise ValueError("beta_threshold_offset cannot be negative")
         if self.max_adjacent_overlap is not None and self.max_adjacent_overlap <= 0:
             raise ValueError("max_adjacent_overlap must be positive or None")
+        if self.constraint_policy == "feasible_slsqp":
+            if self.maximum_trials < self.n_trials:
+                raise ValueError("maximum_trials cannot be smaller than n_trials")
+            if self.retry_block_size < 1 or self.constrained_maxiter < 1:
+                raise ValueError(
+                    "retry_block_size and constrained_maxiter must be positive"
+                )
+            if self.minimum_replicates < 2:
+                raise ValueError("minimum_replicates must be at least 2")
+            positive = (
+                self.constrained_ftol,
+                self.feasibility_tolerance,
+                self.stationarity_tolerance,
+                self.replication_tolerance,
+                self.smallest_singular_value_guard,
+                self.condition_number_guard,
+                self.initializer_comparison_gate,
+            )
+            if any(
+                not np.isfinite(value) or value <= 0.0 for value in positive
+            ):
+                raise ValueError(
+                    "feasible-policy tolerances must be positive and finite"
+                )
+            if not np.isfinite(self.bound_tolerance) or self.bound_tolerance < 0.0:
+                raise ValueError("bound_tolerance must be finite and nonnegative")
+            if self.score_kind != "raw":
+                raise ValueError("feasible_slsqp requires score_kind: raw")
+            if self.clip_beta:
+                raise ValueError(
+                    "feasible_slsqp uses only its bound-tolerance roundoff clamp; "
+                    "set clip_beta: false"
+                )
+            if self.warm_start:
+                raise ValueError("feasible_slsqp requires warm_start: false")
 
     @classmethod
     def from_mapping(cls, values: Mapping[str, Any]) -> "KCBSSettings":
@@ -45,12 +98,39 @@ class KCBSSettings:
         overlap = values.get("max_adjacent_overlap", 1e-3)
         return cls(
             n_trials=int(values.get("n_trials", 5)),
+            constraint_policy=str(
+                values.get("constraint_policy", "penalty_gate")
+            ),
             score_kind=str(values.get("score_kind", "raw")),
             optimizer_ftol=float(values.get("optimizer_ftol", 1e-6)),
             beta_threshold_offset=float(values.get("beta_threshold_offset", 0.0)),
             clip_beta=bool(values.get("clip_beta", True)),
             max_adjacent_overlap=None if overlap is None else float(overlap),
             warm_start=bool(values.get("warm_start", False)),
+            maximum_trials=int(values.get("maximum_trials", 20)),
+            retry_block_size=int(values.get("retry_block_size", 5)),
+            constrained_ftol=float(values.get("constrained_ftol", 1e-12)),
+            constrained_maxiter=int(values.get("constrained_maxiter", 1000)),
+            feasibility_tolerance=float(
+                values.get("feasibility_tolerance", 1e-10)
+            ),
+            stationarity_tolerance=float(
+                values.get("stationarity_tolerance", 1e-6)
+            ),
+            bound_tolerance=float(values.get("bound_tolerance", 1e-9)),
+            replication_tolerance=float(
+                values.get("replication_tolerance", 1e-8)
+            ),
+            minimum_replicates=int(values.get("minimum_replicates", 2)),
+            smallest_singular_value_guard=float(
+                values.get("smallest_singular_value_guard", 1e-8)
+            ),
+            condition_number_guard=float(
+                values.get("condition_number_guard", 1e8)
+            ),
+            initializer_comparison_gate=float(
+                values.get("initializer_comparison_gate", 1e-3)
+            ),
         )
 
 

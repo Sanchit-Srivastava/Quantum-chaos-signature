@@ -20,6 +20,12 @@ so newly generated hybrid fields need not be pixel-identical to the submitted
 graphics. The distinction and the remaining provenance gaps are described in
 [Reproducibility notes](docs/REPRODUCIBILITY.md).
 
+A feasible KCBS calculation is also available as a candidate method under
+`configs/publication/candidate_feasible/`. It refines deterministic penalty
+endpoints with explicit equality constraints but does not replace the equation-based
+baseline. The submitted configs retain `penalty_gate`; the candidate configs select
+`feasible_slsqp` and write to separate result directories.
+
 ## Quick start
 
 Python 3.11--3.14 is supported.
@@ -72,7 +78,8 @@ Figures 3 and 4 use the saved Figure 2(d) data. The negative controls use the
 Figures 3--4 comparison data, so run those configs in that order. Relative
 input and output paths are resolved from the repository root. Use `--workers N`
 to override the value in a config. A nonempty result directory is replaced only
-when `--overwrite` is given.
+when `--overwrite` is given. The command-line runner limits numerical libraries
+to one thread per worker so multiprocessing does not create nested thread pools.
 
 ## Results and replotting
 
@@ -100,6 +107,43 @@ python plot_results.py results/submitted_2026_05/figure_2d \
 
 The figures are written beside `data.npz`.
 
+## Comparing the KCBS policies
+
+Run a feasible smoke calculation before scheduling a larger field:
+
+```bash
+python run_publication.py \
+  configs/publication/smoke/figure_2d_hybrid_feasible.yaml --overwrite
+```
+
+Each feasible hybrid run saves its feasible field, the matched raw penalty-
+initializer field obtained from the same states and initial starts, and their
+difference. It writes both the ordinary field plot and a four-panel method
+comparison. Replotting the result directory regenerates both figures.
+
+The full candidate configs for kappa 0.1 and 2.5 are under
+`configs/publication/candidate_feasible/`. Switching back does not require a code
+change: run the corresponding config under `submitted_2026_05/`, whose
+`constraint_policy` remains `penalty_gate`. The candidate fields are work in
+progress and require scientific review before they replace any paper result.
+
+The runner checks the destination, write access, and conservative disk headroom
+before starting. For a 200 by 200, 200-step feasible field, the current preflight
+estimate is about 1.24 GB and it requires about 2.48 GB free. This is headroom, not
+an expected final compressed bundle size. A calculation that finishes but fails
+the paper-quality completeness or plotting checks saves a diagnostic bundle before
+reporting failure. Unexpected process or machine interruption is not checkpointed
+by this public runner.
+
+Inspect the resolved destination and storage figures without starting the
+calculation with
+
+```bash
+python run_publication.py \
+  configs/publication/candidate_feasible/figure_2d_hybrid_kappa_2p5.yaml \
+  --preflight-only
+```
+
 ## Numerical definitions
 
 The code uses a dimensionless precession parameter `p`; the physical rotation
@@ -120,6 +164,9 @@ The historical standard-deviation variant is also saved as `hybrid_std`, but
 it is not used for the submitted Figure 2 panels. Result data record KCBS
 success, penalty, and adjacent-projector-overlap diagnostics. The optimizer
 validation calculation records raw and penalized values separately.
+Candidate feasible runs additionally record constraint, stationarity, conditioning,
+replication, and bound diagnostics. The candidate's selected score is the feasible
+raw KCBS sum; penalty values remain paired initializer diagnostics.
 
 ## Tests and validation
 

@@ -1,14 +1,26 @@
 import json
+from pathlib import Path
+import tempfile
 
 import matplotlib.pyplot as plt
 import numpy as np
 import pytest
 import yaml
 
+import src.publication.runner as publication_runner
+import src.publication.io as publication_io
+from src.publication.hybrid import (
+    FEASIBLE_TIME_SERIES_DTYPES,
+    TIME_SERIES_DTYPES,
+)
+from src.publication.io import estimate_result_bytes
 from src.publication.analysis import run_ftle
 from src.publication.controls import run_controls
 from src.publication.metrics import require_complete_optimization
-from src.publication.runner import run_publication_config
+from src.publication.runner import (
+    preflight_publication_config,
+    run_publication_config,
+)
 
 
 def _write_config(path, payload):
@@ -89,6 +101,167 @@ def test_runner_refuses_a_source_directory_as_output(tmp_path):
     )
     with pytest.raises(ValueError, match="must be in results"):
         run_publication_config(config, output_dir="src/publication")
+
+
+def test_output_preflight_runs_before_the_calculation(tmp_path, monkeypatch):
+    output = tmp_path / "result"
+    output.mkdir()
+    (output / "notes.txt").write_text("keep", encoding="utf-8")
+    config = _write_config(tmp_path / "classical.yaml", _classical_config(output))
+    called = False
+
+    def fake_runner(_config, _seed, _workers):
+        nonlocal called
+        called = True
+        return {}, {}, {}, {}
+
+    monkeypatch.setitem(
+        publication_runner.RUNNERS, "classical_phase_space", fake_runner
+    )
+    with pytest.raises(FileExistsError, match="not created by this workflow"):
+        run_publication_config(config, overwrite=True)
+    assert called is False
+    assert (output / "notes.txt").read_text(encoding="utf-8") == "keep"
+
+
+def test_preflight_only_reports_destination_and_does_not_calculate(tmp_path):
+    output = tmp_path / "preflight-result"
+    config = _write_config(tmp_path / "classical.yaml", _classical_config(output))
+
+    report = preflight_publication_config(config)
+
+    assert report["output_dir"] == str(output.resolve())
+    assert report["estimated_result_bytes"] > 0
+    assert report["minimum_free_bytes"] > report["estimated_result_bytes"]
+    assert report["free_bytes_at_start"] >= report["minimum_free_bytes"]
+    assert not output.exists()
+
+
+def test_feasible_storage_estimate_tracks_the_saved_time_series_schema():
+    bytes_per_entry = sum(
+        np.dtype(dtype).itemsize
+        for dtype in {
+            **TIME_SERIES_DTYPES,
+            **FEASIBLE_TIME_SERIES_DTYPES,
+        }.values()
+    )
+    config = {
+        "experiment": "hybrid_phase_space",
+        "parameters": {
+            "resolution": 4,
+            "n_steps": 3,
+            "kcbs": {"constraint_policy": "feasible_slsqp"},
+        },
+    }
+
+    assert bytes_per_entry == 95
+    assert estimate_result_bytes(config) == int(
+        100_000_000 + 1.5 * 4**2 * 3 * bytes_per_entry
+    )
+
+
+def test_preflight_checks_write_access_in_an_existing_output(tmp_path, monkeypatch):
+    output = tmp_path / "preflight-result"
+    output.mkdir()
+    config = _write_config(tmp_path / "classical.yaml", _classical_config(output))
+    original = tempfile.NamedTemporaryFile
+
+    def checked_temporary_file(*args, **kwargs):
+        assert Path(kwargs["dir"]) == output
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(
+        publication_io.tempfile, "NamedTemporaryFile", checked_temporary_file
+    )
+
+    preflight_publication_config(config)
+
+
+@pytest.mark.parametrize(
+    ("setting", "value", "message"),
+    [
+        ("plot_formats", ["svg"], "plot_formats"),
+        ("plot_formats", [], "plot_formats"),
+        ("plot_dpi", 0, "plot_dpi"),
+        ("plot_dpi", "not-an-integer", "plot_dpi"),
+    ],
+)
+def test_preflight_rejects_invalid_plot_settings_before_calculation(
+    tmp_path, monkeypatch, setting, value, message
+):
+    output = tmp_path / "result"
+    payload = _classical_config(output)
+    payload[setting] = value
+    config = _write_config(tmp_path / "classical.yaml", payload)
+    called = False
+
+    def fake_runner(_config, _seed, _workers):
+        nonlocal called
+        called = True
+        return {}, {}, {}, {}
+
+    monkeypatch.setitem(
+        publication_runner.RUNNERS, "classical_phase_space", fake_runner
+    )
+    with pytest.raises(ValueError, match=message):
+        run_publication_config(config)
+    assert called is False
+
+
+def test_failed_paper_quality_run_is_saved_before_raising(tmp_path, monkeypatch):
+    output = tmp_path / "failed-result"
+    config = _write_config(tmp_path / "classical.yaml", _classical_config(output))
+
+    def fake_runner(_config, _seed, _workers):
+        return (
+            {"value": np.array([1.0, np.nan])},
+            {
+                "paper_quality_status": "failed",
+                "paper_quality_failure": "one required value is missing",
+            },
+            {},
+            {"values": {"value": np.array([1.0, np.nan])}},
+        )
+
+    monkeypatch.setitem(
+        publication_runner.RUNNERS, "classical_phase_space", fake_runner
+    )
+    with pytest.raises(RuntimeError, match="diagnostic bundle saved"):
+        run_publication_config(config)
+
+    assert (output / "config.yaml").is_file()
+    assert (output / "data.npz").is_file()
+    summary = json.loads((output / "summary.json").read_text(encoding="utf-8"))
+    assert summary["paper_quality_status"] == "failed"
+
+
+def test_figure_save_failure_marks_the_saved_bundle_failed(tmp_path, monkeypatch):
+    output = tmp_path / "failed-figure"
+    config = _write_config(tmp_path / "classical.yaml", _classical_config(output))
+    figure, _ = plt.subplots()
+
+    def fail_save(*_args, **_kwargs):
+        raise OSError("renderer unavailable")
+
+    monkeypatch.setattr(figure, "savefig", fail_save)
+
+    def fake_runner(_config, _seed, _workers):
+        return (
+            {"value": np.array([1.0])},
+            {"paper_quality_status": "complete", "paper_quality_failure": None},
+            {"figure": figure},
+            {"values": {"value": np.array([1.0])}},
+        )
+
+    monkeypatch.setitem(
+        publication_runner.RUNNERS, "classical_phase_space", fake_runner
+    )
+    with pytest.raises(RuntimeError, match="figure saving failed"):
+        run_publication_config(config)
+
+    summary = json.loads((output / "summary.json").read_text(encoding="utf-8"))
+    assert summary["paper_quality_status"] == "failed"
+    assert "renderer unavailable" in summary["paper_quality_failure"]
 
 
 def _hybrid_input(tmp_path):

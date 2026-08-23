@@ -22,6 +22,7 @@ parameters:
   controls: [twist_only, commuting, random_matched]
   deduplicate_sphere: true
   kcbs:
+    constraint_policy: penalty_gate
     n_trials: 5
     score_kind: raw
     optimizer_ftol: 1.0e-6

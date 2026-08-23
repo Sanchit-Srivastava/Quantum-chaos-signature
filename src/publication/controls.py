@@ -169,6 +169,11 @@ def run_controls(
     requested = tuple(params["controls"])
     random_seed = int(params["random_unitary_seed"])
     kcbs = KCBSSettings.from_mapping(params["kcbs"])
+    if kcbs.constraint_policy == "feasible_slsqp":
+        raise ValueError(
+            "feasible_slsqp candidate configs currently support only "
+            "hybrid_phase_space"
+        )
     temporal = HybridSettings.from_mapping(params["temporal"])
     results = compute_control_fields(
         theta,
@@ -184,18 +189,31 @@ def run_controls(
         controls=requested,
         deduplicate_sphere=bool(params.get("deduplicate_sphere", True)),
     )
+    completion_failures = []
     if bool(config.get("require_complete_optimization", False)):
         for name in requested:
             result = results[name]
-            require_complete_optimization(
-                f"{name} control field",
-                result["optimizer_success_fraction"],
-                {
-                    field_name: values
-                    for field_name, values in result.items()
-                    if field_name != "optimizer_success_fraction"
-                },
-            )
+            try:
+                require_complete_optimization(
+                    f"{name} control field",
+                    result["optimizer_success_fraction"],
+                    {
+                        field_name: values
+                        for field_name, values in result.items()
+                        if field_name != "optimizer_success_fraction"
+                        and not field_name.startswith("maximum_feasible_")
+                        and field_name not in {
+                            "maximum_replication_spread",
+                            "hybrid_initializer_raw",
+                            "hybrid_initializer_penalized",
+                            "hybrid_penalty_gate_raw",
+                            "hybrid_selected_initializer_raw",
+                            "initializer_gate_valid_fraction",
+                        }
+                    },
+                )
+            except RuntimeError as exc:
+                completion_failures.append(str(exc))
 
     fields = {
         name: np.asarray(results[name]["hybrid_mean"], dtype=float)
@@ -225,13 +243,29 @@ def run_controls(
         arrays[f"{name}_unitary"] = results["unitaries"][name]
 
     summary = {
+        "paper_quality_status": (
+            "failed" if completion_failures else "complete"
+        ),
+        "paper_quality_failure": (
+            "; ".join(completion_failures) if completion_failures else None
+        ),
         "systems": summaries,
         "input": {"path": str(input_name), "sha256": file_sha256(input_path)},
         "kcbs_settings": kcbs,
         "temporal_settings": temporal,
         "random_unitary_seed": random_seed,
     }
-    figures = {"controls": plot_control_fields(theta, phi, fields)}
+    figures = {}
+    try:
+        figures["controls"] = plot_control_fields(theta, phi, fields)
+    except Exception as exc:
+        reason = f"control plot failed: {type(exc).__name__}: {exc}"
+        previous = summary.get("paper_quality_failure")
+        summary["paper_quality_status"] = "failed"
+        summary["paper_quality_failure"] = (
+            f"{previous}; {reason}" if previous else reason
+        )
+        summary["figure_plot_error"] = f"{type(exc).__name__}: {exc}"
     theta_grid, phi_grid = np.meshgrid(theta, phi, indexing="ij")
     tables = {
         "fields": {

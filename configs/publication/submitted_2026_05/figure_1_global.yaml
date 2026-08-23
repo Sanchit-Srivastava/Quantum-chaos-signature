@@ -18,6 +18,7 @@ parameters:
   soft_width: 0.05
   common_samples: false
   kcbs:
+    constraint_policy: penalty_gate
     n_trials: 3
     score_kind: raw
     optimizer_ftol: 1.0e-6

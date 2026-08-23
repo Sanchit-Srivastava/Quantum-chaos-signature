@@ -6,7 +6,9 @@ import csv
 from dataclasses import asdict, is_dataclass
 from hashlib import sha256
 import json
+import shutil
 from pathlib import Path
+import tempfile
 from typing import Any, Mapping
 
 import numpy as np
@@ -134,6 +136,16 @@ def write_csv(path: str | Path, columns: Mapping[str, Any]) -> Path:
 def _prepare_output(path: Path, overwrite: bool) -> None:
     """Create an output directory, removing only known result files if requested."""
 
+    _validate_output(path, overwrite)
+    if path.exists() and any(path.iterdir()):
+        for child in path.iterdir():
+            child.unlink()
+    path.mkdir(parents=True, exist_ok=True)
+
+
+def _validate_output(path: Path, overwrite: bool) -> None:
+    """Validate an output target without modifying its existing contents."""
+
     if path == REPOSITORY_ROOT or path in REPOSITORY_ROOT.parents:
         raise ValueError(
             "output_dir cannot be the repository root or one of its parents"
@@ -162,9 +174,85 @@ def _prepare_output(path: Path, overwrite: bool) -> None:
                 "output directory contains files not created by this workflow: "
                 + ", ".join(sorted(unknown))
             )
-        for child in path.iterdir():
-            child.unlink()
-    path.mkdir(parents=True, exist_ok=True)
+
+
+def estimate_result_bytes(config: Mapping[str, Any]) -> int:
+    """Return a conservative result-size estimate from the declared schema."""
+
+    experiment = str(config.get("experiment", ""))
+    params = config.get("parameters", {})
+    if not isinstance(params, Mapping):
+        return 100_000_000
+    if experiment == "hybrid_phase_space":
+        resolution = int(params.get("resolution", 0))
+        n_steps = int(params.get("n_steps", 0))
+        entries = max(0, resolution) ** 2 * max(0, n_steps)
+        kcbs = params.get("kcbs", {})
+        policy = (
+            str(kcbs.get("constraint_policy", "penalty_gate"))
+            if isinstance(kcbs, Mapping)
+            else "penalty_gate"
+        )
+        bytes_per_entry = 95 if policy == "feasible_slsqp" else 27
+        return int(100_000_000 + 1.5 * entries * bytes_per_entry)
+    if experiment == "global_soft_occupancy":
+        entries = (
+            max(0, int(params.get("n_kappa", 0)))
+            * max(0, int(params.get("n_samples", 0)))
+            * max(0, int(params.get("n_steps", 0)))
+        )
+        return int(100_000_000 + 1.5 * entries * 27)
+    return 100_000_000
+
+
+def _plot_settings(config: Mapping[str, Any]) -> tuple[tuple[str, ...], int]:
+    """Validate plot settings shared by preflight and result saving."""
+
+    requested = config.get("plot_formats", ["pdf"])
+    if isinstance(requested, str):
+        requested = [requested]
+    if not isinstance(requested, (list, tuple)) or not requested:
+        raise ValueError("plot_formats must be a nonempty list of pdf or png")
+    formats = tuple(str(suffix).lower().lstrip(".") for suffix in requested)
+    if any(extension not in {"pdf", "png"} for extension in formats):
+        raise ValueError("plot_formats may contain only pdf and png")
+    try:
+        dpi = int(config.get("plot_dpi", 300))
+    except (TypeError, ValueError) as exc:
+        raise ValueError("plot_dpi must be a positive integer") from exc
+    if dpi <= 0:
+        raise ValueError("plot_dpi must be a positive integer")
+    return formats, dpi
+
+
+def preflight_output(
+    config: Mapping[str, Any], *, overwrite: bool = False
+) -> dict[str, int | str]:
+    """Check the output target and disk headroom before a calculation starts."""
+
+    output = resolve_path(config.get("output_dir", "results/run"))
+    _validate_output(output, overwrite)
+    _plot_settings(config)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    write_test_directory = output if output.exists() else output.parent
+    with tempfile.NamedTemporaryFile(
+        prefix=".publication-write-test-", dir=write_test_directory
+    ) as handle:
+        handle.write(b"ok")
+        handle.flush()
+    estimate = estimate_result_bytes(config)
+    minimum_free = max(250_000_000, 2 * estimate)
+    free = int(shutil.disk_usage(write_test_directory).free)
+    if free < minimum_free:
+        raise OSError(
+            f"output preflight requires {minimum_free} free bytes but found {free}"
+        )
+    return {
+        "output_dir": str(output),
+        "estimated_result_bytes": estimate,
+        "minimum_free_bytes": minimum_free,
+        "free_bytes_at_start": free,
+    }
 
 
 def save_results(
@@ -188,19 +276,25 @@ def save_results(
     for name, columns in tables.items():
         write_csv(output / f"{name}.csv", columns)
 
-    formats = config.get("plot_formats", ["pdf"])
-    if isinstance(formats, str):
-        formats = [formats]
-    dpi = int(config.get("plot_dpi", 300))
+    formats, dpi = _plot_settings(config)
     try:
         for name, figure in figures.items():
-            for suffix in formats:
-                extension = str(suffix).lower().lstrip(".")
-                if extension not in {"pdf", "png"}:
-                    raise ValueError("plot_formats may contain only pdf and png")
+            for extension in formats:
                 figure.savefig(
                     output / f"{name}.{extension}", dpi=dpi, bbox_inches="tight"
                 )
+    except Exception as exc:
+        failed_summary = dict(summary)
+        reason = f"figure saving failed: {type(exc).__name__}: {exc}"
+        previous = failed_summary.get("paper_quality_failure")
+        failed_summary["paper_quality_status"] = "failed"
+        failed_summary["paper_quality_failure"] = (
+            f"{previous}; {reason}" if previous else reason
+        )
+        write_json(output / "summary.json", failed_summary)
+        raise RuntimeError(
+            f"{reason}; diagnostic bundle saved to {output}"
+        ) from exc
     finally:
         if figures:
             import matplotlib.pyplot as plt

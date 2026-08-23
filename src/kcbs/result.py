@@ -65,6 +65,10 @@ class KCBSResult:
         SciPy message for the best successful trial.
     optimizer_nit, optimizer_nfev, optimizer_njev : int | None
         Iteration and evaluation counts for the best successful trial.
+    trial_terminal_params : tuple[np.ndarray | None, ...]
+        Finite terminal parameter vectors returned by each optimizer trial.
+        Entries are ``None`` when a trial raises or has no finite length-10
+        endpoint.
     """
 
     value: Optional[float]
@@ -93,6 +97,7 @@ class KCBSResult:
     optimizer_nit: Optional[int] = None
     optimizer_nfev: Optional[int] = None
     optimizer_njev: Optional[int] = None
+    trial_terminal_params: tuple[np.ndarray | None, ...] = ()
 
     def __iter__(self):  # Allow tuple unpacking convenience
         yield self.value
@@ -166,4 +171,8 @@ class KCBSResult:
         }
         if include_starts:
             d["trial_starts"] = [arr.tolist() for arr in self.trial_starts]
+            d["trial_terminal_params"] = [
+                None if arr is None else arr.tolist()
+                for arr in self.trial_terminal_params
+            ]
         return d

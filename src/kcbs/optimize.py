@@ -214,6 +214,7 @@ def kcbs_violation_result(
     trial_success: list[bool] = []
     trial_starts: list[np.ndarray] = []
     trial_times: list[float | None] = []
+    trial_terminal_params: list[np.ndarray | None] = []
 
     bounds = [(0, np.pi)] * 5 + [(0, 2 * np.pi)] * 5
 
@@ -247,6 +248,10 @@ def kcbs_violation_result(
             initial_params = np.concatenate([theta_init, phi_init])
         trial_starts.append(initial_params.astype(float, copy=True))
         t0 = time.perf_counter() if profile else None
+        trial_eval = 0
+        trial_succeeded = False
+        terminal_params = None
+        failure_message = ""
         try:
             if use_gradient:
                 result = minimize(
@@ -268,51 +273,71 @@ def kcbs_violation_result(
                     bounds=bounds,
                     options={"maxiter": 1000, "ftol": ftol_value},
                 )
-            nfev_val = None
-            if hasattr(result, "nfev"):
-                try:
-                    nfev_val = int(result.nfev)
-                    total_evals += nfev_val
-                except Exception:
-                    nfev_val = None
-            trial_evals.append(nfev_val if nfev_val is not None else 0)
-            if result.success:
-                trial_success.append(True)
-                success_count += 1
+            try:
+                terminal = np.asarray(getattr(result, "x", None), dtype=float)
+                if terminal.shape == (10,) and np.all(np.isfinite(terminal)):
+                    terminal_params = terminal.copy()
+            except (TypeError, ValueError):
+                pass
+
+            try:
+                nfev_value = getattr(result, "nfev", None)
+                if nfev_value is not None:
+                    trial_eval = int(nfev_value)
+            except (TypeError, ValueError):
+                trial_eval = 0
+
+            if bool(result.success):
+                if terminal_params is None:
+                    raise ValueError(
+                        "successful optimizer result has no finite length-10 endpoint"
+                    )
                 violation = -float(result.fun)
+                candidate_diagnostics = _result_value_diagnostics(
+                    terminal_params, rho
+                )
+                candidate_status = _optional_int(
+                    getattr(result, "status", None)
+                )
+                candidate_message = str(getattr(result, "message", ""))
+                candidate_nit = _optional_int(getattr(result, "nit", None))
+                candidate_nfev = _optional_int(getattr(result, "nfev", None))
+                candidate_njev = _optional_int(getattr(result, "njev", None))
+                trial_succeeded = True
                 if best_violation is None or violation > best_violation:
                     best_violation = float(violation)
-                    best_params = result.x.astype(float, copy=True)
+                    best_params = terminal_params.copy()
                     best_trial = trial_index
                     (
                         best_raw_value,
                         best_orthogonality_residual,
                         best_penalty,
                         best_max_adjacent_overlap,
-                    ) = _result_value_diagnostics(best_params, rho)
-                    best_optimizer_status = _optional_int(
-                        getattr(result, "status", None)
-                    )
-                    best_optimizer_message = str(getattr(result, "message", ""))
-                    best_optimizer_nit = _optional_int(getattr(result, "nit", None))
-                    best_optimizer_nfev = _optional_int(
-                        getattr(result, "nfev", None)
-                    )
-                    best_optimizer_njev = _optional_int(
-                        getattr(result, "njev", None)
-                    )
+                    ) = candidate_diagnostics
+                    best_optimizer_status = candidate_status
+                    best_optimizer_message = candidate_message
+                    best_optimizer_nit = candidate_nit
+                    best_optimizer_nfev = candidate_nfev
+                    best_optimizer_njev = candidate_njev
             else:
-                trial_success.append(False)
-                fail_count += 1
-                if result.message and len(error_msgs) < 3:
-                    error_msgs.append(str(result.message))
-        except Exception as exc:  # pragma: no cover
-            trial_evals.append(0)
-            trial_success.append(False)
-            fail_count += 1
-            if len(error_msgs) < 3:
-                error_msgs.append(f"exc:{type(exc).__name__}:{exc}")
+                try:
+                    failure_message = str(getattr(result, "message", ""))
+                except Exception as exc:
+                    failure_message = f"exc:{type(exc).__name__}:{exc}"
+        except Exception as exc:
+            trial_succeeded = False
+            failure_message = f"exc:{type(exc).__name__}:{exc}"
         finally:
+            trial_evals.append(trial_eval)
+            trial_success.append(trial_succeeded)
+            trial_terminal_params.append(terminal_params)
+            total_evals += trial_eval
+            if trial_succeeded:
+                success_count += 1
+            else:
+                fail_count += 1
+                if failure_message and len(error_msgs) < 3:
+                    error_msgs.append(failure_message)
             if profile and t0 is not None:
                 trial_times.append(time.perf_counter() - t0)
             else:
@@ -378,6 +403,7 @@ def kcbs_violation_result(
         optimizer_nit=best_optimizer_nit,
         optimizer_nfev=best_optimizer_nfev,
         optimizer_njev=best_optimizer_njev,
+        trial_terminal_params=tuple(trial_terminal_params),
     )
 
 

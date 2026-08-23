@@ -10,7 +10,7 @@ from .analysis import plot_ftle_comparison, plot_hybrid_distributions
 from .classical import plot_classical_portrait
 from .controls import plot_control_fields
 from .global_sweep import plot_soft_occupancy
-from .hybrid import plot_hybrid_field
+from .hybrid import plot_hybrid_field, plot_policy_comparison
 from .io import load_config, load_data, resolve_path
 
 
@@ -38,11 +38,26 @@ def figures_from_saved(config: dict, data: dict[str, np.ndarray]) -> dict:
         }
     if experiment == "hybrid_phase_space":
         name = str(config.get("figure_name", "hybrid_field"))
-        return {
+        figures = {
             name: plot_hybrid_field(
                 data["theta"], data["phi"], data["hybrid_mean"]
             )
         }
+        if "hybrid_initializer_raw" in data:
+            policy = str(
+                params.get("kcbs", {}).get(
+                    "constraint_policy", "penalty_gate"
+                )
+            )
+            if policy == "feasible_slsqp":
+                figures[f"{name}_method_comparison"] = plot_policy_comparison(
+                    data["theta"],
+                    data["phi"],
+                    data["hybrid_initializer_raw"],
+                    data["hybrid_mean"],
+                    data["initializer_gate_valid_fraction"],
+                )
+        return figures
     if experiment == "ftle_comparison":
         threshold = float(data["ftle_threshold"])
         return {

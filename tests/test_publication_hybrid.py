@@ -1,6 +1,9 @@
 import numpy as np
 
 from src.publication.hybrid import (
+    BASE_GRID_METRICS,
+    FEASIBLE_GRID_METRICS,
+    FEASIBLE_TIME_SERIES_METRICS,
     GRID_METRICS,
     TIME_SERIES_METRICS,
     _canonical_grid_sources,
@@ -51,7 +54,8 @@ def test_hybrid_grid_is_exactly_invariant_at_duplicate_coordinates():
         progress=False,
     )
 
-    for name in GRID_METRICS:
+    assert set(grid).isdisjoint(FEASIBLE_GRID_METRICS)
+    for name in BASE_GRID_METRICS:
         np.testing.assert_array_equal(grid[name][0], np.repeat(grid[name][0, 0], 3))
         np.testing.assert_array_equal(grid[name][-1], np.repeat(grid[name][-1, 0], 3))
         np.testing.assert_array_equal(grid[name][1, 0], grid[name][1, -1])
@@ -67,3 +71,64 @@ def test_hybrid_grid_is_exactly_invariant_at_duplicate_coordinates():
     np.testing.assert_allclose(
         grid["beta_series"], expected_beta, rtol=1e-5, atol=5e-7
     )
+
+
+def test_feasible_grid_retains_paired_initializer_and_constraint_diagnostics():
+    theta = np.linspace(0.0, np.pi, 3)
+    phi = np.linspace(-np.pi, np.pi, 3)
+    settings = KCBSSettings(
+        constraint_policy="feasible_slsqp",
+        n_trials=2,
+        maximum_trials=5,
+        score_kind="raw",
+        clip_beta=False,
+        max_adjacent_overlap=None,
+    )
+    grid = hybrid_grid(
+        U_qkt(0.5, 0.1, 1),
+        theta,
+        phi,
+        n_steps=2,
+        kcbs=settings,
+        seed=23,
+        workers=1,
+        store_time_series=True,
+        progress=False,
+    )
+
+    for name in FEASIBLE_TIME_SERIES_METRICS:
+        assert grid[name].shape == (3, 3, 2)
+    assert np.all(grid["valid_mask"])
+    assert np.nanmax(grid["feasible_adjacent_overlaps"]) < 1e-10
+    assert np.nanmax(grid["feasible_unit_errors"]) < 1e-10
+    assert np.nanmax(grid["feasible_overshoots"]) <= 1e-9
+    assert np.all(np.isfinite(grid["hybrid_initializer_raw"]))
+    assert np.all(np.isfinite(grid["hybrid_mean"]))
+
+
+def test_feasible_grid_matches_between_serial_and_process_workers():
+    theta = np.linspace(0.0, np.pi, 3)
+    phi = np.linspace(-np.pi, np.pi, 3)
+    settings = KCBSSettings(
+        constraint_policy="feasible_slsqp",
+        n_trials=2,
+        maximum_trials=5,
+        score_kind="raw",
+        clip_beta=False,
+        max_adjacent_overlap=None,
+    )
+    kwargs = dict(
+        unitary=U_qkt(0.5, 2.5, 1),
+        theta=theta,
+        phi=phi,
+        n_steps=2,
+        kcbs=settings,
+        seed=29,
+        store_time_series=True,
+        progress=False,
+    )
+    serial = hybrid_grid(**kwargs, workers=1)
+    parallel = hybrid_grid(**kwargs, workers=2)
+    assert serial.keys() == parallel.keys()
+    for name in serial:
+        np.testing.assert_array_equal(serial[name], parallel[name])
