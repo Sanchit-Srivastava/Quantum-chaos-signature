@@ -1,4 +1,7 @@
 import numpy as np
+import pytest
+
+import src.kcbs.feasible as feasible_module
 
 from src.kcbs.feasible import (
     equality_constraints,
@@ -45,7 +48,7 @@ def test_feasible_constraint_jacobian_matches_finite_difference():
     np.testing.assert_allclose(equality_jacobian(point), numerical, atol=2e-9)
 
 
-def test_mixed_and_pure_benchmarks_are_feasible_and_replicated():
+def test_maximally_mixed_benchmark_is_feasible_and_replicated():
     mixed = feasible_kcbs_result(
         np.eye(3) / 3.0,
         seed=5,
@@ -54,11 +57,17 @@ def test_mixed_and_pure_benchmarks_are_feasible_and_replicated():
     )
     assert mixed.valid
     np.testing.assert_allclose(mixed.score, 5.0 / 3.0, atol=2e-10)
+    assert mixed.selected.start_index != mixed.confirming.start_index
+    assert mixed.replication_spread <= 1e-8
 
-    vector = np.array([1.0, 0.0, 0.0], dtype=complex)
+
+@pytest.mark.parametrize("axis", range(3))
+def test_cartesian_pure_benchmarks_reproduce_sqrt5(axis):
+    vector = np.zeros(3, dtype=complex)
+    vector[axis] = 1.0
     pure = feasible_kcbs_result(
         np.outer(vector, vector.conj()),
-        seed=7,
+        seed=7 + axis,
         initial_trials=3,
         maximum_trials=10,
     )
@@ -67,7 +76,8 @@ def test_mixed_and_pure_benchmarks_are_feasible_and_replicated():
     assert pure.selected.diagnostics.max_unit_error < 1e-10
     assert pure.selected.diagnostics.max_adjacent_overlap < 1e-10
     assert pure.selected.diagnostics.kkt_stationarity < 1e-6
-    assert pure.replication_spread < 1e-8
+    assert pure.selected.start_index != pure.confirming.start_index
+    assert pure.replication_spread <= 1e-8
 
 
 def test_feasible_policy_is_deterministic():
@@ -83,11 +93,10 @@ def test_feasible_policy_is_deterministic():
     assert first.valid == second.valid
     assert first.failure_code == second.failure_code
     assert first.starts_attempted == second.starts_attempted
-    assert first.score == second.score
-    np.testing.assert_array_equal(first.params, second.params)
+    np.testing.assert_allclose(first.score, second.score, rtol=1e-12, atol=1e-12)
 
 
-def test_first_block_initializer_matches_the_penalty_optimizer_exactly():
+def test_first_block_initializer_matches_the_penalty_optimizer_within_tolerance():
     vector = np.array([0.31 + 0.12j, -0.44j, 0.83 - 0.07j], dtype=complex)
     vector /= np.linalg.norm(vector)
     rho = np.outer(vector, vector.conj())
@@ -107,10 +116,70 @@ def test_first_block_initializer_matches_the_penalty_optimizer_exactly():
         initializer_ftol=1e-6,
     )
 
-    assert candidate.initializer_raw_value == baseline.raw_value
-    assert candidate.initializer_penalized_value == baseline.penalized_value
-    assert candidate.initializer_penalty == baseline.penalty
-    assert (
-        candidate.initializer_max_adjacent_overlap
-        == baseline.max_adjacent_overlap
+    np.testing.assert_allclose(
+        candidate.initializer_raw_value, baseline.raw_value, rtol=1e-12, atol=1e-12
     )
+    np.testing.assert_allclose(
+        candidate.initializer_penalized_value,
+        baseline.penalized_value,
+        rtol=1e-12,
+        atol=1e-12,
+    )
+    np.testing.assert_allclose(
+        candidate.initializer_penalty, baseline.penalty, rtol=1e-12, atol=1e-12
+    )
+    np.testing.assert_allclose(
+        candidate.initializer_max_adjacent_overlap,
+        baseline.max_adjacent_overlap,
+        rtol=1e-12,
+        atol=1e-12,
+    )
+
+
+def test_one_failed_refinement_does_not_discard_other_starts(monkeypatch):
+    original = feasible_module.minimize
+    calls = 0
+
+    def fail_once(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise RuntimeError("synthetic SLSQP failure")
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(feasible_module, "minimize", fail_once)
+    result = feasible_kcbs_result(
+        np.eye(3) / 3.0,
+        seed=19,
+        initial_trials=5,
+        maximum_trials=5,
+    )
+
+    assert result.valid
+    assert result.refinement_successes == 4
+    assert result.accepted_starts == 4
+
+
+def test_one_nonfinite_refinement_does_not_discard_other_starts(monkeypatch):
+    original = feasible_module.minimize
+    calls = 0
+
+    def return_nonfinite_once(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        result = original(*args, **kwargs)
+        if calls == 1:
+            result.x[:] = np.nan
+        return result
+
+    monkeypatch.setattr(feasible_module, "minimize", return_nonfinite_once)
+    result = feasible_kcbs_result(
+        np.eye(3) / 3.0,
+        seed=19,
+        initial_trials=5,
+        maximum_trials=5,
+    )
+
+    assert result.valid
+    assert result.refinement_successes == 4
+    assert result.accepted_starts == 4

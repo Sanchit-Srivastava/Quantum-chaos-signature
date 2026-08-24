@@ -201,15 +201,6 @@ def run_controls(
                         field_name: values
                         for field_name, values in result.items()
                         if field_name != "optimizer_success_fraction"
-                        and not field_name.startswith("maximum_feasible_")
-                        and field_name not in {
-                            "maximum_replication_spread",
-                            "hybrid_initializer_raw",
-                            "hybrid_initializer_penalized",
-                            "hybrid_penalty_gate_raw",
-                            "hybrid_selected_initializer_raw",
-                            "initializer_gate_valid_fraction",
-                        }
                     },
                 )
             except RuntimeError as exc:

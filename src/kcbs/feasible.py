@@ -158,16 +158,11 @@ def constraint_diagnostics(
 
 @dataclass(frozen=True)
 class FeasibleBranch:
-    """One accepted constrained branch and its penalty initializer."""
+    """One accepted constrained branch."""
 
     start_index: int
     directions: np.ndarray
     diagnostics: FeasibleDiagnostics
-    initializer_success: bool
-    initializer_raw_value: float
-    initializer_penalized_value: float
-    initializer_penalty: float
-    initializer_max_adjacent_overlap: float
     conditioning_clean: bool
 
 
@@ -178,19 +173,13 @@ class FeasibleKCBSResult:
     valid: bool
     selected: FeasibleBranch | None
     confirming: FeasibleBranch | None
-    maximum: FeasibleBranch | None
-    best_refined_diagnostics: FeasibleDiagnostics | None
-    best_refined_start_index: int | None
-    best_refined_solver_success: bool
     initializer_raw_value: float
     initializer_penalized_value: float
     initializer_penalty: float
     initializer_max_adjacent_overlap: float
     initializer_successes: int
-    finite_endpoints: int
     refinement_successes: int
     accepted_starts: int
-    conditioning_clean_starts: int
     starts_attempted: int
     replication_spread: float
     failure_code: str
@@ -276,23 +265,28 @@ def _refine_endpoint(
     *,
     ftol: float,
     maxiter: int,
-) -> tuple[bool, np.ndarray, FeasibleDiagnostics]:
-    initial = angles_to_directions(endpoint).reshape(15)
-    result = minimize(
-        raw_objective,
-        initial,
-        args=(_density_matrix(rho),),
-        method="SLSQP",
-        jac=raw_gradient,
-        constraints={
-            "type": "eq",
-            "fun": equality_constraints,
-            "jac": equality_jacobian,
-        },
-        options={"ftol": float(ftol), "maxiter": int(maxiter), "disp": False},
-    )
-    directions = _directions(np.asarray(result.x, dtype=float)).copy()
-    return bool(result.success), directions, constraint_diagnostics(directions, rho)
+) -> tuple[bool, np.ndarray, FeasibleDiagnostics] | None:
+    try:
+        initial = angles_to_directions(endpoint).reshape(15)
+        result = minimize(
+            raw_objective,
+            initial,
+            args=(_density_matrix(rho),),
+            method="SLSQP",
+            jac=raw_gradient,
+            constraints={
+                "type": "eq",
+                "fun": equality_constraints,
+                "jac": equality_jacobian,
+            },
+            options={"ftol": float(ftol), "maxiter": int(maxiter), "disp": False},
+        )
+        directions = _directions(np.asarray(result.x, dtype=float)).copy()
+        diagnostics = constraint_diagnostics(directions, rho)
+    except Exception:
+        # One failed numerical start must not discard independent valid starts.
+        return None
+    return bool(result.success), directions, diagnostics
 
 
 def feasible_kcbs_result(
@@ -340,9 +334,6 @@ def feasible_kcbs_result(
     refinement_successes = 0
     attempted = 0
     selected = confirming = maximum = None
-    best_refined_diagnostics = None
-    best_refined_start_index = None
-    best_refined_solver_success = False
 
     block_stop = initial_trials
     while attempted < maximum_trials:
@@ -365,6 +356,9 @@ def feasible_kcbs_result(
                 else None
             )
             if endpoint is None:
+                continue
+            endpoint = np.asarray(endpoint, dtype=float)
+            if endpoint.shape != (10,) or not np.all(np.isfinite(endpoint)):
                 continue
             finite_endpoints += 1
             if success and all(
@@ -394,12 +388,15 @@ def feasible_kcbs_result(
                         start_index,
                     )
                 )
-            refined_success, directions, diagnostics = _refine_endpoint(
+            refined = _refine_endpoint(
                 endpoint,
                 matrix,
                 ftol=constrained_ftol,
                 maxiter=constrained_maxiter,
             )
+            if refined is None:
+                continue
+            refined_success, directions, diagnostics = refined
             refinement_successes += int(refined_success)
             finite = np.all(
                 np.isfinite(
@@ -413,13 +410,6 @@ def feasible_kcbs_result(
                     )
                 )
             ) and np.all(np.isfinite(directions))
-            if finite and (
-                best_refined_diagnostics is None
-                or diagnostics.score > best_refined_diagnostics.score
-            ):
-                best_refined_diagnostics = diagnostics
-                best_refined_start_index = start_index
-                best_refined_solver_success = bool(refined_success)
             accepted = bool(
                 refined_success
                 and finite
@@ -442,11 +432,6 @@ def feasible_kcbs_result(
                     start_index=start_index,
                     directions=directions,
                     diagnostics=diagnostics,
-                    initializer_success=success,
-                    initializer_raw_value=initial_raw,
-                    initializer_penalized_value=initial_penalized,
-                    initializer_penalty=penalty,
-                    initializer_max_adjacent_overlap=initial_overlap,
                     conditioning_clean=conditioning_clean,
                 )
             )
@@ -509,19 +494,13 @@ def feasible_kcbs_result(
         valid=valid,
         selected=selected,
         confirming=confirming,
-        maximum=maximum,
-        best_refined_diagnostics=best_refined_diagnostics,
-        best_refined_start_index=best_refined_start_index,
-        best_refined_solver_success=best_refined_solver_success,
         initializer_raw_value=float(initializer_raw),
         initializer_penalized_value=float(initializer_penalized),
         initializer_penalty=float(initializer_penalty),
         initializer_max_adjacent_overlap=float(initializer_overlap),
         initializer_successes=initializer_successes,
-        finite_endpoints=finite_endpoints,
         refinement_successes=refinement_successes,
-        accepted_starts=len(branches),
-        conditioning_clean_starts=conditioning_clean_starts,
+        accepted_starts=conditioning_clean_starts,
         starts_attempted=attempted,
         replication_spread=float(replication_spread),
         failure_code=failure_code,

@@ -19,6 +19,9 @@ test:
 validate:
     MPLBACKEND=Agg {{python}} -m pytest -q -m validation
 
+validate-kcbs:
+    MPLBACKEND=Agg {{python}} run_publication.py configs/publication/smoke/kcbs_candidate_validation.yaml --overwrite
+
 smoke:
     {{python}} run_publication.py configs/publication/smoke/figure_1_global.yaml --overwrite
     {{python}} run_publication.py configs/publication/smoke/figure_2a_classical.yaml --overwrite

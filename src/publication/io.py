@@ -193,7 +193,7 @@ def estimate_result_bytes(config: Mapping[str, Any]) -> int:
             if isinstance(kcbs, Mapping)
             else "penalty_gate"
         )
-        bytes_per_entry = 95 if policy == "feasible_slsqp" else 27
+        bytes_per_entry = 50 if policy == "feasible_slsqp" else 27
         return int(100_000_000 + 1.5 * entries * bytes_per_entry)
     if experiment == "global_soft_occupancy":
         entries = (

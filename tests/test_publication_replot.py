@@ -92,6 +92,34 @@ def test_replot_negative_controls_uses_names_from_config(tmp_path):
     assert outputs[0].is_file()
 
 
+def test_replot_candidate_validation_produces_both_paired_plots(tmp_path):
+    theta = np.linspace(0.0, np.pi, 3)
+    phi = np.linspace(-np.pi, np.pi, 4)
+    field = np.outer(np.sin(theta), np.cos(phi) ** 2)
+    arrays = {"theta": theta, "phi": phi}
+    for label in ("0p1", "2p5"):
+        arrays[f"kappa_{label}_hybrid_penalty_gate_raw"] = field
+        arrays[f"kappa_{label}_hybrid_mean"] = field + 0.01
+        arrays[f"kappa_{label}_initializer_gate_valid_fraction"] = np.ones_like(
+            field
+        )
+    np.savez(tmp_path / "data.npz", **arrays)
+    _write_saved_config(
+        tmp_path / "config.yaml",
+        {
+            "experiment": "kcbs_candidate_validation",
+            "parameters": {"kappas": [0.1, 2.5]},
+        },
+    )
+
+    outputs = plot_results(tmp_path, formats=["png"])
+
+    assert outputs == [
+        tmp_path / "penalty_vs_feasible_kappa_0p1.png",
+        tmp_path / "penalty_vs_feasible_kappa_2p5.png",
+    ]
+
+
 def test_replot_requires_an_explicit_known_experiment():
     with pytest.raises(ValueError, match="unknown experiment"):
         figures_from_saved({"experiment": "mystery", "parameters": {}}, {})

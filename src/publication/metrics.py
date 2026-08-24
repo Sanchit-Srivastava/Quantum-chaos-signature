@@ -91,6 +91,25 @@ class KCBSSettings:
             if self.warm_start:
                 raise ValueError("feasible_slsqp requires warm_start: false")
 
+    def feasible_solver_options(self) -> dict[str, int | float]:
+        """Map publication settings to the constrained solver interface."""
+
+        return {
+            "initial_trials": self.n_trials,
+            "maximum_trials": self.maximum_trials,
+            "retry_block_size": self.retry_block_size,
+            "initializer_ftol": self.optimizer_ftol,
+            "constrained_ftol": self.constrained_ftol,
+            "constrained_maxiter": self.constrained_maxiter,
+            "feasibility_tolerance": self.feasibility_tolerance,
+            "stationarity_tolerance": self.stationarity_tolerance,
+            "bound_tolerance": self.bound_tolerance,
+            "replication_tolerance": self.replication_tolerance,
+            "minimum_replicates": self.minimum_replicates,
+            "smallest_singular_value_guard": self.smallest_singular_value_guard,
+            "condition_number_guard": self.condition_number_guard,
+        }
+
     @classmethod
     def from_mapping(cls, values: Mapping[str, Any]) -> "KCBSSettings":
         """Read KCBS settings from the corresponding YAML section."""

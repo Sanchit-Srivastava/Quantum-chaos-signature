@@ -64,16 +64,20 @@ and every external check passes. A higher conditioning-flagged branch prevents
 automatic acceptance of a lower replicated branch.
 
 Refinement uses every finite penalty endpoint, including an endpoint whose
-L-BFGS-B status is unsuccessful. The bundle records initializer success, SLSQP
-success, numerical acceptance, and conditioning-clean counts separately. It also
-keeps the start index and L-BFGS-B status for the initializer paired with the
-selected feasible branch. Failed state-time points retain the external diagnostics
-of the best available refined endpoint rather than only a missing score.
+L-BFGS-B status is unsuccessful. One failed refinement does not discard other
+independent starts. Only a replicated accepted branch is a feasible result; an
+invalid state has a missing feasible score and an explicit false validity mask.
 
 For feasible results, beta-prime is calculated from the raw feasible score without
 broad upper clipping. A value within the `1e-9` bound tolerance may be clamped to
-one as a roundoff guard; the unclipped beta-prime and clamp flag are saved. Lower
-truncation at zero remains part of the definition.
+one as a roundoff guard. Lower truncation at zero remains part of the definition.
+
+The saved reviewer schema keeps the matched initializer raw and penalized scores,
+accepted feasible raw score, validity, initializer and feasible maximum adjacent
+amplitudes, starts attempted, initializer and SLSQP convergence counts, accepted-
+start count, and replication spread. Unit, KKT, rank, conditioning, and bound
+diagnostics are evaluated internally for every refinement but are not written as
+dense state-time grids.
 
 ## Selecting and comparing policies
 
@@ -82,17 +86,29 @@ The submitted configs explicitly select `penalty_gate`. Separate configs under
 output directories. No source-code change or history rewrite is needed to switch
 between them.
 
-A feasible hybrid run also computes a matched diagnostic field from the best
-penalized endpoint among the first five starts. Those five starts and their
-L-BFGS-B settings match a standalone five-start penalty calculation with the same
-seed. The bundle distinguishes three comparisons: the ungated first-block
-initializer field, the field after applying the `1e-3` initializer gate, and the
-initializer belonging to the selected feasible branch. The four-panel comparison
-uses the ungated initializer, the feasible field, their difference, and the
-fraction of initializer time steps that pass the gate.
+A feasible hybrid run also computes matched fields from the best penalized endpoint
+among the first five starts. Those starts and L-BFGS-B settings match a standalone
+five-start penalty calculation with the same seed. The bundle keeps the ungated raw
+and penalized initializer fields separate from the raw field after applying the
+`1e-3` gate. The four-panel comparison uses that gated `penalty_gate` field, the
+feasible field, their difference, and the gate-valid fraction.
 
 The array name `adjacent_overlaps` is retained for the penalty initializer
-amplitude. Candidate bundles use `feasible_adjacent_overlaps` for the selected
-constrained endpoint, or for the best diagnostic refinement when a point is
-invalid. Despite the historical name, both arrays contain absolute direction
-overlaps (amplitudes), not their squares.
+amplitude. Candidate bundles use `feasible_adjacent_overlaps` for a selected
+constrained endpoint and store a missing value when the state is invalid. Despite
+the historical names, both arrays contain absolute direction overlaps
+`|<z_i|z_(i+1)>|`; the rank-one projector overlap is their square.
+
+## Reviewer validation
+
+Run all bounded candidate checks and both paired smoke plots with
+
+```bash
+MPLBACKEND=Agg python run_publication.py \
+  configs/publication/smoke/kcbs_candidate_validation.yaml --overwrite
+```
+
+The command reports the observed value and tolerance for the three Cartesian
+KCBS-maximizing pure benchmarks, the maximally mixed benchmark, distinct-start
+replication, adjacent-projector constraints, and serial-versus-multiprocessing
+agreement. It does not run a full field or select the candidate as the paper method.

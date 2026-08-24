@@ -154,7 +154,7 @@ def test_feasible_storage_estimate_tracks_the_saved_time_series_schema():
         },
     }
 
-    assert bytes_per_entry == 95
+    assert bytes_per_entry == 50
     assert estimate_result_bytes(config) == int(
         100_000_000 + 1.5 * 4**2 * 3 * bytes_per_entry
     )

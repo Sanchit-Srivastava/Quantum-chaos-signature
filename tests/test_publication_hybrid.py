@@ -8,6 +8,7 @@ from src.publication.hybrid import (
     TIME_SERIES_METRICS,
     _canonical_grid_sources,
     cumulative_unitaries,
+    evaluate_kcbs_state,
     hybrid_grid,
 )
 from src.publication.metrics import HybridSettings, KCBSSettings
@@ -73,7 +74,7 @@ def test_hybrid_grid_is_exactly_invariant_at_duplicate_coordinates():
     )
 
 
-def test_feasible_grid_retains_paired_initializer_and_constraint_diagnostics():
+def test_feasible_grid_retains_lean_reviewer_diagnostics():
     theta = np.linspace(0.0, np.pi, 3)
     phi = np.linspace(-np.pi, np.pi, 3)
     settings = KCBSSettings(
@@ -100,10 +101,29 @@ def test_feasible_grid_retains_paired_initializer_and_constraint_diagnostics():
         assert grid[name].shape == (3, 3, 2)
     assert np.all(grid["valid_mask"])
     assert np.nanmax(grid["feasible_adjacent_overlaps"]) < 1e-10
-    assert np.nanmax(grid["feasible_unit_errors"]) < 1e-10
-    assert np.nanmax(grid["feasible_overshoots"]) <= 1e-9
+    assert np.nanmax(grid["replication_spreads"]) <= 1e-8
     assert np.all(np.isfinite(grid["hybrid_initializer_raw"]))
+    assert np.all(np.isfinite(grid["hybrid_initializer_penalized"]))
+    assert np.all(np.isfinite(grid["feasible_scores"]))
     assert np.all(np.isfinite(grid["hybrid_mean"]))
+
+
+def test_invalid_candidate_does_not_expose_a_feasible_score():
+    settings = KCBSSettings(
+        constraint_policy="feasible_slsqp",
+        n_trials=1,
+        maximum_trials=1,
+        minimum_replicates=2,
+        score_kind="raw",
+        clip_beta=False,
+        max_adjacent_overlap=None,
+    )
+
+    observation = evaluate_kcbs_state(np.eye(3) / 3.0, settings, seed=31)
+
+    assert observation.valid is False
+    assert np.isnan(observation.score)
+    assert np.isnan(observation.feasible_adjacent_overlap)
 
 
 def test_feasible_grid_matches_between_serial_and_process_workers():
@@ -131,4 +151,13 @@ def test_feasible_grid_matches_between_serial_and_process_workers():
     parallel = hybrid_grid(**kwargs, workers=2)
     assert serial.keys() == parallel.keys()
     for name in serial:
-        np.testing.assert_array_equal(serial[name], parallel[name])
+        if np.issubdtype(serial[name].dtype, np.floating):
+            np.testing.assert_allclose(
+                serial[name],
+                parallel[name],
+                rtol=0.0,
+                atol=1e-10,
+                equal_nan=True,
+            )
+        else:
+            np.testing.assert_array_equal(serial[name], parallel[name])

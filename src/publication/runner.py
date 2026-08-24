@@ -1,4 +1,4 @@
-"""Dispatch a YAML calculation to one of the six paper workflows."""
+"""Dispatch a YAML calculation to a paper or validation workflow."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ import matplotlib
 matplotlib.use("Agg", force=True)
 
 from .analysis import run_ftle
+from .candidate_validation import run_candidate_validation
 from .classical import run_classical
 from .controls import run_controls
 from .global_sweep import run_global
@@ -27,6 +28,7 @@ RUNNERS: dict[str, RunFunction] = {
     "ftle_comparison": run_ftle,
     "negative_controls": run_controls,
     "optimizer_validation": run_validation,
+    "kcbs_candidate_validation": run_candidate_validation,
 }
 
 

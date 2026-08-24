@@ -53,10 +53,24 @@ def figures_from_saved(config: dict, data: dict[str, np.ndarray]) -> dict:
                 figures[f"{name}_method_comparison"] = plot_policy_comparison(
                     data["theta"],
                     data["phi"],
-                    data["hybrid_initializer_raw"],
+                    data["hybrid_penalty_gate_raw"],
                     data["hybrid_mean"],
                     data["initializer_gate_valid_fraction"],
                 )
+        return figures
+    if experiment == "kcbs_candidate_validation":
+        figures = {}
+        for kappa in params["kappas"]:
+            label = f"{float(kappa):g}".replace("-", "minus_").replace(".", "p")
+            figures[f"penalty_vs_feasible_kappa_{label}"] = (
+                plot_policy_comparison(
+                    data["theta"],
+                    data["phi"],
+                    data[f"kappa_{label}_hybrid_penalty_gate_raw"],
+                    data[f"kappa_{label}_hybrid_mean"],
+                    data[f"kappa_{label}_initializer_gate_valid_fraction"],
+                )
+            )
         return figures
     if experiment == "ftle_comparison":
         threshold = float(data["ftle_threshold"])

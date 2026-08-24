@@ -109,17 +109,29 @@ The figures are written beside `data.npz`.
 
 ## Comparing the KCBS policies
 
-Run a feasible smoke calculation before scheduling a larger field:
+The main candidate-validation interface is one bounded command:
 
 ```bash
-python run_publication.py \
-  configs/publication/smoke/figure_2d_hybrid_feasible.yaml --overwrite
+MPLBACKEND=Agg python run_publication.py \
+  configs/publication/smoke/kcbs_candidate_validation.yaml --overwrite
 ```
 
-Each feasible hybrid run saves its feasible field, the matched raw penalty-
-initializer field obtained from the same states and initial starts, and their
-difference. It writes both the ordinary field plot and a four-panel method
-comparison. Replotting the result directory regenerates both figures.
+This checks three Cartesian KCBS-maximizing pure benchmark states against
+`sqrt(5)`, the maximally mixed state against `5/3`, agreement between distinct
+deterministic starts, adjacent-projector constraints, and serial-versus-process
+agreement. The command prints every observed error beside its tolerance. It also
+creates paired `penalty_gate`-versus-`feasible_slsqp` smoke plots at kappa 0.1 and
+2.5 under `results/smoke/kcbs_candidate_validation/`.
+
+The score tolerance is `2e-10`, distinct accepted starts must agree within `1e-8`,
+the maximum adjacent direction amplitude must be at most `1e-10`, and serial and
+multiprocessing arrays must agree within `1e-10`. The physical adjacent-projector
+overlap is the square of the reported direction amplitude. Regenerate both plots
+without optimization with
+
+```bash
+python plot_results.py results/smoke/kcbs_candidate_validation --format png
+```
 
 The full candidate configs for kappa 0.1 and 2.5 are under
 `configs/publication/candidate_feasible/`. Switching back does not require a code
@@ -129,7 +141,7 @@ progress and require scientific review before they replace any paper result.
 
 The runner checks the destination, write access, and conservative disk headroom
 before starting. For a 200 by 200, 200-step feasible field, the current preflight
-estimate is about 1.24 GB and it requires about 2.48 GB free. This is headroom, not
+estimate is about 700 MB and it requires about 1.4 GB free. This is headroom, not
 an expected final compressed bundle size. A calculation that finishes but fails
 the paper-quality completeness or plotting checks saves a diagnostic bundle before
 reporting failure. Unexpected process or machine interruption is not checkpointed
@@ -162,17 +174,21 @@ K_hybrid^(mu) = R_decay mean_t(beta'(t)) (1 - regularity_temporal).
 
 The historical standard-deviation variant is also saved as `hybrid_std`, but
 it is not used for the submitted Figure 2 panels. Result data record KCBS
-success, penalty, and adjacent-projector-overlap diagnostics. The optimizer
-validation calculation records raw and penalized values separately.
-Candidate feasible runs additionally record constraint, stationarity, conditioning,
-replication, and bound diagnostics. The candidate's selected score is the feasible
-raw KCBS sum; penalty values remain paired initializer diagnostics.
+success, penalty, and adjacent-direction-amplitude diagnostics; the physical
+projector overlap is the square of that amplitude. The optimizer validation
+calculation records raw and penalized values separately.
+Candidate feasible runs keep initializer raw and penalized scores, the accepted
+feasible raw score, validity, maximum adjacent amplitudes, and concise start and
+convergence counts separate. KKT, rank, conditioning, and bound checks remain inside
+the acceptance calculation instead of becoming dense output grids.
 
 ## Tests and validation
 
 ```bash
 MPLBACKEND=Agg python -m pytest -q
 MPLBACKEND=Agg python -m pytest -q -m validation
+MPLBACKEND=Agg python run_publication.py \
+  configs/publication/smoke/kcbs_candidate_validation.yaml --overwrite
 ```
 
 The fast suite checks the Floquet convention, optimizer diagnostics and restart

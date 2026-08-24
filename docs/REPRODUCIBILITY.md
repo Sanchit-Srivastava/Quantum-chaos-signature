@@ -42,13 +42,14 @@ quantities distinct:
 - the raw KCBS sum;
 - the penalized objective selected by the optimizer;
 - the summed squared orthogonality residual;
-- the largest adjacent-projector overlap.
+- the largest adjacent direction amplitude.
 
-The main configs reject a value when the largest overlap exceeds `1e-3`. Such a value
-is stored as missing rather than being counted as a noncontextual state. The global
-score then averages each state's valid times and averages the state means. This equals
-the fixed-denominator estimator in Equation (11) only when every optimization is
-valid, so paper-quality runs require a valid fraction of one.
+The main configs reject a value when the largest amplitude exceeds `1e-3`. Its square
+is the corresponding rank-one projector overlap. A rejected value is stored as
+missing rather than being counted as a noncontextual state. The global score then
+averages each state's valid times and averages the state means. This equals the fixed-
+denominator estimator in Equation (11) only when every optimization is valid, so
+paper-quality runs require a valid fraction of one.
 
 ## Candidate feasible KCBS calculation
 
@@ -67,10 +68,24 @@ on the reported field can be reviewed directly.
 
 No submitted config has been switched to this method. Candidate configs live under
 `configs/publication/candidate_feasible/`, save to separate directories, and are
-marked as work in progress. Each candidate hybrid run retains its matched first-
-block penalty initializer and produces initializer, feasible, difference, and gate-
-validity maps. The resulting plots are intended to support the author decision about
-whether a full methodological replacement is warranted.
+marked as work in progress. Each candidate hybrid run retains matched raw and
+penalized first-block initializer scores and keeps the gated `penalty_gate` field
+separate from the feasible field. The paired plots show the two fields, their
+difference, and the penalty-gate valid fraction. They are intended to support the
+author decision about whether a full methodological replacement is warranted.
+
+The bounded reviewer command is
+
+```bash
+MPLBACKEND=Agg python run_publication.py \
+  configs/publication/smoke/kcbs_candidate_validation.yaml --overwrite
+```
+
+It checks the three Cartesian KCBS-maximizing pure benchmarks against `sqrt(5)`
+within `2e-10`, the maximally mixed state against `5/3` within `2e-10`, distinct
+accepted starts within `1e-8`, adjacent direction amplitudes within `1e-10`, and
+serial-versus-multiprocessing arrays within `1e-10`. It produces paired plots for
+kappa 0.1 and 2.5 without running a full field.
 
 ### Figure 1
 
@@ -179,9 +194,12 @@ directory contains the effective `config.yaml`, numerical `data.npz`, a compact
 contains numeric arrays only and is loaded with pickling disabled. The data fields and
 CSV columns are described in [Data format](DATA_FORMAT.md).
 
-The global sweep and main hybrid runs retain the raw and penalized KCBS values,
-overlaps, validity masks, and optimizer success counts at every sampled time. This
-makes threshold and detector checks possible without repeating the optimization.
+The global sweep and main hybrid runs retain raw and penalized KCBS values,
+overlaps, validity masks, and optimizer success counts at every sampled time. A
+feasible candidate additionally retains its accepted feasible score, final adjacent
+amplitude, starts attempted, refinement convergence, accepted-start count, and
+replication spread. KKT, rank, conditioning, bound, and detailed failure quantities
+remain internal acceptance checks rather than dense saved grids.
 
 The FTLE and control calculations record the path and SHA-256 checksum of their input
 NPZ in `summary.json`, preserving the link between stages. The repository commit and
@@ -195,7 +213,7 @@ other files or subdirectories.
 The runner performs this destination validation before the numerical work. It also
 checks write access and conservative disk headroom using the declared result schema.
 The full 200 by 200, 200-step feasible hybrid config has a preflight estimate of
-about 1.24 GB and requires about 2.48 GB free. These are conservative headroom
+about 700 MB and requires about 1.4 GB free. These are conservative headroom
 figures rather than a claim about the final compressed size.
 
 Use `run_publication.py CONFIG --preflight-only` to print the resolved destination,

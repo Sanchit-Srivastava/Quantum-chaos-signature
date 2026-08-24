@@ -92,12 +92,10 @@ Candidate feasible runs add these two-dimensional fields:
 
 ```text
 hybrid_initializer_raw              hybrid_initializer_penalized
-hybrid_penalty_gate_raw             hybrid_selected_initializer_raw
-initializer_gate_valid_fraction     maximum_feasible_unit_error
-maximum_feasible_kkt_stationarity   maximum_feasible_overshoot
+hybrid_penalty_gate_raw             initializer_gate_valid_fraction
 maximum_replication_spread          mean_starts_attempted
-mean_accepted_starts                mean_refinement_successes
-mean_conditioning_clean_starts
+mean_initializer_successes          mean_refinement_successes
+mean_accepted_starts
 ```
 
 If `store_time_series` is enabled, `beta_series`, `return_probabilities`,
@@ -121,46 +119,51 @@ candidate policy. The following additional time-series arrays have the same
 three-dimensional shape:
 
 ```text
-unclipped_beta_series         beta_roundoff_clamped
-feasible_scores
-feasible_unit_errors          feasible_adjacent_overlaps
-feasible_kkt_stationarity     feasible_jacobian_ranks
-feasible_condition_numbers    feasible_overshoots
+feasible_scores               feasible_adjacent_overlaps
 replication_spreads           starts_attempted
-finite_endpoints              refinement_successes
-accepted_starts               conditioning_clean_starts
-selected_initializer_raw_scores
-selected_initializer_penalized_scores
-selected_initializer_adjacent_overlaps
-selected_initializer_start_indices
-selected_initializer_success
-best_refined_start_indices    best_refined_solver_success
-initializer_gate_valid_mask   failure_codes
+refinement_successes          accepted_starts
+initializer_gate_valid_mask
 ```
 
-The initializer success count, finite endpoint count, SLSQP success count,
-numerically accepted count, and conditioning-clean count remain separate. The
-selected-initializer index and status show whether the constrained branch came from
-an L-BFGS-B endpoint that the baseline optimizer itself would accept.
+`optimizer_successes` is the initializer convergence count;
+`refinement_successes` is the SLSQP convergence count; and `accepted_starts` counts
+refinements passing the numerical and conditioning acceptance checks.
+`starts_attempted` records the deterministic start budget; counts are reported
+directly because a start need not produce a finite endpoint that reaches SLSQP.
 `feasible_adjacent_overlaps` contains the selected constrained endpoint's maximum
-adjacent amplitude. For an invalid point it instead accompanies the best accepted
-but unreplicated branch, or the highest-score finite refinement when no branch was
-accepted. The corresponding start and SLSQP status are retained as compact failure
-diagnostics. `failure_codes` is decoded by the mapping saved in `summary.json`.
+adjacent amplitude. An invalid point has a false `valid_mask` entry and missing
+feasible score and amplitude. Unit, stationarity, rank, conditioning, bound, and
+detailed failure diagnostics remain internal to acceptance instead of being saved as
+dense grids.
 
-Candidate summaries calculate start fractions, state-time rescue, and complete-
-trajectory retention from canonical grid sources only, so copied poles and seam
-coordinates do not alter the denominators.
+Candidate convergence and validity summaries use canonical grid sources only, so
+copied poles and seam coordinates do not alter the denominators.
 
 `field.csv` always has columns `theta`, `phi`, `hybrid_mean`, `mean_beta`,
 `return_decay`, `regularity`, `optimizer_valid_fraction`, and
 `max_adjacent_overlap`. Candidate files also include
 `hybrid_initializer_raw`, `hybrid_initializer_penalized`,
-`hybrid_penalty_gate_raw`, `hybrid_selected_initializer_raw`,
-`initializer_gate_valid_fraction`, and
-`feasible_minus_ungated_initializer_raw`. Each row is one point on the spherical
-grid. Candidate runs also write a four-panel method-comparison figure showing the
-ungated initializer, feasible result, difference, and gate-valid fraction.
+`hybrid_penalty_gate_raw`, `initializer_gate_valid_fraction`, and
+`feasible_minus_penalty_gate_raw`. Each row is one point on the spherical grid.
+Candidate runs also write a four-panel method-comparison figure showing the gated
+penalty field, feasible field, difference, and gate-valid fraction.
+
+### KCBS candidate validation (`kcbs_candidate_validation`)
+
+The bounded validation bundle stores the four known-state targets, separate
+initializer raw, initializer penalized, and feasible scores, validity, maximum
+adjacent amplitudes, and concise start/convergence values. Smoke arrays are prefixed
+with `kappa_0p1_` or `kappa_2p5_`. Each prefix contains the three score arrays,
+initializer and feasible adjacent amplitudes, both validity masks, the four concise
+start/convergence arrays, replication spread, and only the three fields needed to
+replot the comparison: `hybrid_penalty_gate_raw`, `hybrid_mean`, and
+`initializer_gate_valid_fraction`.
+
+`known_states.csv` contains one row per benchmark.
+`smoke_comparison.csv` contains one row per kick strength. `summary.json` reports
+the six reviewer-facing checks and their tolerances. The two
+`penalty_vs_feasible_kappa_*.png` files are generated by the same command and can be
+regenerated from `data.npz` with `plot_results.py`.
 
 ### FTLE comparison (`ftle_comparison`)
 

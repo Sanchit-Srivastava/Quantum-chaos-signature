@@ -1,20 +1,19 @@
-profile: candidate_feasible_smoke
+profile: candidate_feasible_validation_smoke
 provenance_status: work_in_progress_requires_author_review
-experiment: hybrid_phase_space
+experiment: kcbs_candidate_validation
 seed: 42
-workers: 1
+workers: 2
 require_complete_optimization: true
-output_dir: results/smoke/figure_2b_feasible
-figure_name: figure_2b_feasible
+output_dir: results/smoke/kcbs_candidate_validation
 plot_formats: [png]
 
 parameters:
   p: 0.5
-  kappa: 0.1
+  kappas: [0.1, 2.5]
   n_steps: 3
   resolution: 4
-  deduplicate_sphere: true
-  store_time_series: true
+  score_tolerance: 2.0e-10
+  process_tolerance: 1.0e-10
   kcbs:
     constraint_policy: feasible_slsqp
     n_trials: 5

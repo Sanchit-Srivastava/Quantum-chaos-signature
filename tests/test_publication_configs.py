@@ -53,8 +53,7 @@ def test_candidate_configs_select_the_feasible_policy_explicitly():
     names = (
         "candidate_feasible/figure_2b_hybrid_kappa_0p1.yaml",
         "candidate_feasible/figure_2d_hybrid_kappa_2p5.yaml",
-        "smoke/figure_2b_hybrid_feasible.yaml",
-        "smoke/figure_2d_hybrid_feasible.yaml",
+        "smoke/kcbs_candidate_validation.yaml",
     )
     for name in names:
         config = load_config(CONFIG_ROOT / name)
@@ -63,6 +62,13 @@ def test_candidate_configs_select_the_feasible_policy_explicitly():
         assert settings.score_kind == "raw"
         assert settings.clip_beta is False
         assert settings.maximum_trials == 20
+
+    validation = load_config(
+        CONFIG_ROOT / "smoke/kcbs_candidate_validation.yaml"
+    )
+    assert validation["experiment"] == "kcbs_candidate_validation"
+    assert validation["parameters"]["kappas"] == [0.1, 2.5]
+    assert validation["workers"] >= 2
 
 
 def test_feasible_policy_rejects_historical_score_shortcuts():
