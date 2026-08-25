@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Literal
 
 import numpy as np
 from scipy.optimize import minimize
@@ -13,6 +14,7 @@ from .optimize import kcbs_violation_result
 KCBS_MAXIMUM = float(np.sqrt(5.0))
 N_DIRECTIONS = 5
 N_COMPONENTS = 3
+SelectionRule = Literal["replicated_best", "best_feasible_fixed5"]
 
 
 def angles_to_directions(params: np.ndarray) -> np.ndarray:
@@ -183,6 +185,7 @@ class FeasibleKCBSResult:
     starts_attempted: int
     replication_spread: float
     failure_code: str
+    best_minus_second_best_score_gap: float = float("nan")
 
     @property
     def score(self) -> float | None:
@@ -201,6 +204,7 @@ def _validate_policy(
     *,
     initial_trials: int,
     maximum_trials: int,
+    selection_rule: SelectionRule,
     retry_block_size: int,
     initializer_ftol: float,
     constrained_ftol: float,
@@ -217,19 +221,30 @@ def _validate_policy(
         raise ValueError("initial_trials must be at least 1")
     if maximum_trials < initial_trials:
         raise ValueError("maximum_trials cannot be smaller than initial_trials")
+    if selection_rule not in {"replicated_best", "best_feasible_fixed5"}:
+        raise ValueError("unknown feasible KCBS selection rule")
+    if selection_rule == "best_feasible_fixed5" and (
+        initial_trials != 5 or maximum_trials != 5
+    ):
+        raise ValueError(
+            "best_feasible_fixed5 requires exactly five initial and maximum trials"
+        )
     if retry_block_size < 1:
         raise ValueError("retry_block_size must be at least 1")
-    if constrained_maxiter < 1 or minimum_replicates < 2:
-        raise ValueError("constrained_maxiter and minimum_replicates are invalid")
+    if constrained_maxiter < 1:
+        raise ValueError("constrained_maxiter must be positive")
+    if selection_rule == "replicated_best" and minimum_replicates < 2:
+        raise ValueError("minimum_replicates must be at least 2")
     positive = (
         initializer_ftol,
         constrained_ftol,
         feasibility_tolerance,
         stationarity_tolerance,
-        replication_tolerance,
         smallest_singular_value_guard,
         condition_number_guard,
     )
+    if selection_rule == "replicated_best":
+        positive = (*positive, replication_tolerance)
     if any(not np.isfinite(value) or value <= 0.0 for value in positive):
         raise ValueError("policy tolerances and guards must be positive and finite")
     if not np.isfinite(bound_tolerance) or bound_tolerance < 0.0:
@@ -295,6 +310,7 @@ def feasible_kcbs_result(
     seed: int,
     initial_trials: int = 5,
     maximum_trials: int = 20,
+    selection_rule: SelectionRule = "replicated_best",
     retry_block_size: int = 5,
     initializer_ftol: float = 1e-6,
     constrained_ftol: float = 1e-12,
@@ -307,11 +323,12 @@ def feasible_kcbs_result(
     smallest_singular_value_guard: float = 1e-8,
     condition_number_guard: float = 1e8,
 ) -> FeasibleKCBSResult:
-    """Return the largest replicated feasible result within a fixed start budget."""
+    """Return a feasible result selected by the requested deterministic rule."""
 
     _validate_policy(
         initial_trials=initial_trials,
         maximum_trials=maximum_trials,
+        selection_rule=selection_rule,
         retry_block_size=retry_block_size,
         initializer_ftol=initializer_ftol,
         constrained_ftol=constrained_ftol,
@@ -333,7 +350,7 @@ def feasible_kcbs_result(
     finite_endpoints = 0
     refinement_successes = 0
     attempted = 0
-    selected = confirming = maximum = None
+    selected = confirming = second_best = maximum = None
 
     block_stop = initial_trials
     while attempted < maximum_trials:
@@ -443,6 +460,18 @@ def feasible_kcbs_result(
                 key=lambda branch: (-branch.diagnostics.score, branch.start_index),
             )
             maximum = ranked[0]
+            conditioning_clean = [
+                branch for branch in ranked if branch.conditioning_clean
+            ]
+            if selection_rule == "best_feasible_fixed5":
+                if conditioning_clean:
+                    selected = conditioning_clean[0]
+                    second_best = (
+                        conditioning_clean[1]
+                        if len(conditioning_clean) >= 2
+                        else None
+                    )
+                break
             replicated = [
                 branch
                 for branch in ranked
@@ -471,12 +500,17 @@ def feasible_kcbs_result(
         initializer_penalty = initializer_overlap = float("nan")
 
     conditioning_clean_starts = sum(branch.conditioning_clean for branch in branches)
-    valid = selected is not None and confirming is not None
+    valid = selected is not None and (
+        selection_rule == "best_feasible_fixed5" or confirming is not None
+    )
     if valid:
         failure_code = "ok"
-        replication_spread = abs(
-            selected.diagnostics.score - confirming.diagnostics.score
-        )
+        if confirming is not None:
+            replication_spread = abs(
+                selected.diagnostics.score - confirming.diagnostics.score
+            )
+        else:
+            replication_spread = float("nan")
     elif finite_endpoints == 0:
         failure_code = "no_finite_initializer_endpoint"
         replication_spread = float("nan")
@@ -489,6 +523,12 @@ def feasible_kcbs_result(
     else:
         failure_code = "maximum_not_replicated"
         replication_spread = float("nan")
+
+    best_minus_second_best_score_gap = (
+        float(selected.diagnostics.score - second_best.diagnostics.score)
+        if selected is not None and second_best is not None
+        else float("nan")
+    )
 
     return FeasibleKCBSResult(
         valid=valid,
@@ -503,6 +543,7 @@ def feasible_kcbs_result(
         accepted_starts=conditioning_clean_starts,
         starts_attempted=attempted,
         replication_spread=float(replication_spread),
+        best_minus_second_best_score_gap=best_minus_second_best_score_gap,
         failure_code=failure_code,
     )
 
@@ -512,6 +553,7 @@ __all__ = [
     "FeasibleBranch",
     "FeasibleDiagnostics",
     "FeasibleKCBSResult",
+    "SelectionRule",
     "angles_to_directions",
     "constraint_diagnostics",
     "directions_to_angles",

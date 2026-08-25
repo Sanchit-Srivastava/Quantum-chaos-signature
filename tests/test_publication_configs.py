@@ -62,6 +62,7 @@ def test_candidate_configs_select_the_feasible_policy_explicitly():
         assert settings.score_kind == "raw"
         assert settings.clip_beta is False
         assert settings.maximum_trials == 20
+        assert settings.selection_rule == "replicated_best"
 
     validation = load_config(
         CONFIG_ROOT / "smoke/kcbs_candidate_validation.yaml"
@@ -69,6 +70,52 @@ def test_candidate_configs_select_the_feasible_policy_explicitly():
     assert validation["experiment"] == "kcbs_candidate_validation"
     assert validation["parameters"]["kappas"] == [0.1, 2.5]
     assert validation["workers"] >= 2
+
+
+def test_revision_review_configs_select_fixed_five_without_replication_gate():
+    cases = (
+        (
+            "revision_review/figure_2d_hybrid_kappa_2p5_120.yaml",
+            2.5,
+            "results/revision_review/figure_2d_hybrid_kappa_2p5_120",
+        ),
+        (
+            "revision_review/figure_2b_hybrid_kappa_0p1_120.yaml",
+            0.1,
+            "results/revision_review/figure_2b_hybrid_kappa_0p1_120",
+        ),
+    )
+    output_dirs = set()
+    for name, expected_kappa, expected_output_dir in cases:
+        config = load_config(CONFIG_ROOT / name)
+        params = config["parameters"]
+        kcbs = params["kcbs"]
+        settings = KCBSSettings.from_mapping(kcbs)
+
+        assert config["profile"] == "revision_review_best_feasible_fixed5_2026_08"
+        assert config["seed"] == 42
+        assert config["require_complete_optimization"] is False
+        assert params["p"] == 0.5
+        assert params["kappa"] == expected_kappa
+        assert params["n_steps"] == 200
+        assert params["resolution"] == 120
+        assert params["deduplicate_sphere"] is True
+        assert params["store_time_series"] is True
+        assert params["temporal"] == {
+            "tau_pair": 0.1,
+            "tau_alt": 0.1,
+            "alt_threshold": 0.5,
+        }
+        assert settings.constraint_policy == "feasible_slsqp"
+        assert settings.selection_rule == "best_feasible_fixed5"
+        assert settings.n_trials == settings.maximum_trials == 5
+        assert "replication_tolerance" not in kcbs
+        assert "minimum_replicates" not in kcbs
+        assert config["output_dir"] == expected_output_dir
+        output_dirs.add(config["output_dir"])
+
+    assert len(output_dirs) == 2
+    assert all(path.startswith("results/revision_review/") for path in output_dirs)
 
 
 def test_feasible_policy_rejects_historical_score_shortcuts():
@@ -80,6 +127,16 @@ def test_feasible_policy_rejects_historical_score_shortcuts():
         )
     with pytest.raises(ValueError, match="set clip_beta: false"):
         KCBSSettings(constraint_policy="feasible_slsqp", clip_beta=True)
+    with pytest.raises(ValueError, match="requires constraint_policy"):
+        KCBSSettings(selection_rule="best_feasible_fixed5")
+    with pytest.raises(ValueError, match="both equal 5"):
+        KCBSSettings(
+            constraint_policy="feasible_slsqp",
+            selection_rule="best_feasible_fixed5",
+            n_trials=5,
+            maximum_trials=20,
+            clip_beta=False,
+        )
 
 
 def test_penalty_policy_ignores_feasible_only_trial_limits():

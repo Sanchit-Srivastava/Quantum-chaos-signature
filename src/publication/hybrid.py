@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from typing import Iterable
 
 import numpy as np
@@ -36,17 +36,23 @@ BASE_GRID_METRICS = (
     "max_adjacent_overlap",
     "mean_penalty",
 )
-FEASIBLE_GRID_METRICS = (
+FEASIBLE_COMPARISON_GRID_METRICS = (
     "hybrid_initializer_raw",
     "hybrid_initializer_penalized",
     "hybrid_penalty_gate_raw",
     "initializer_gate_valid_fraction",
+)
+FEASIBLE_RESTART_GRID_METRICS = (
     "maximum_replication_spread",
     "mean_starts_attempted",
     "mean_initializer_successes",
     "mean_accepted_starts",
     "mean_refinement_successes",
 )
+FEASIBLE_GRID_METRICS = (
+    FEASIBLE_COMPARISON_GRID_METRICS + FEASIBLE_RESTART_GRID_METRICS
+)
+BEST_FEASIBLE_GRID_METRICS = FEASIBLE_COMPARISON_GRID_METRICS
 GRID_METRICS = BASE_GRID_METRICS + FEASIBLE_GRID_METRICS
 
 TIME_SERIES_METRICS = {
@@ -68,6 +74,16 @@ FEASIBLE_TIME_SERIES_METRICS = {
     "refinement_successes": "refinement_successes",
     "initializer_gate_valid_mask": "initializer_gate_valid",
 }
+BEST_FEASIBLE_TIME_SERIES_METRICS = {
+    name: source
+    for name, source in FEASIBLE_TIME_SERIES_METRICS.items()
+    if name
+    in {
+        "feasible_scores",
+        "feasible_adjacent_overlaps",
+        "initializer_gate_valid_mask",
+    }
+}
 TIME_SERIES_DTYPES = {
     "beta_series": np.float32,
     "return_probabilities": np.float32,
@@ -86,6 +102,11 @@ FEASIBLE_TIME_SERIES_DTYPES = {
     "accepted_starts": np.int16,
     "refinement_successes": np.int16,
     "initializer_gate_valid_mask": bool,
+}
+BEST_FEASIBLE_TIME_SERIES_DTYPES = {
+    name: dtype
+    for name, dtype in FEASIBLE_TIME_SERIES_DTYPES.items()
+    if name in BEST_FEASIBLE_TIME_SERIES_METRICS
 }
 
 
@@ -108,6 +129,7 @@ class KCBSObservation:
     params: np.ndarray | None
     feasible_adjacent_overlap: float
     replication_spread: float
+    best_minus_second_best_score_gap: float
 
 
 def cumulative_unitaries(unitary: np.ndarray, n_steps: int) -> np.ndarray:
@@ -204,6 +226,9 @@ def evaluate_kcbs_state(
             params=None if params is None else np.asarray(params, dtype=float),
             feasible_adjacent_overlap=feasible_overlap,
             replication_spread=result.replication_spread,
+            best_minus_second_best_score_gap=(
+                result.best_minus_second_best_score_gap
+            ),
         )
 
     from src.kcbs.optimize import kcbs_violation_result
@@ -261,6 +286,7 @@ def evaluate_kcbs_state(
         params=params,
         feasible_adjacent_overlap=float("nan"),
         replication_spread=float("nan"),
+        best_minus_second_best_score_gap=float("nan"),
     )
 
 
@@ -296,6 +322,7 @@ def hybrid_trajectory(
     feasible_values = np.full(n_steps, np.nan, dtype=float)
     feasible_adjacent_overlaps = np.full(n_steps, np.nan, dtype=float)
     replication_spreads = np.full(n_steps, np.nan, dtype=float)
+    best_minus_second_best_score_gaps = np.full(n_steps, np.nan, dtype=float)
     initializer_gate_valid = np.zeros(n_steps, dtype=bool)
     valid = np.zeros(n_steps, dtype=bool)
     returns = np.empty(n_steps, dtype=float)
@@ -333,6 +360,9 @@ def hybrid_trajectory(
             observation.feasible_adjacent_overlap
         )
         replication_spreads[time_index] = observation.replication_spread
+        best_minus_second_best_score_gaps[time_index] = (
+            observation.best_minus_second_best_score_gap
+        )
         initializer_gate_valid[time_index] = bool(
             np.isfinite(observation.raw_value)
             and np.isfinite(observation.initializer_max_adjacent_overlap)
@@ -401,14 +431,17 @@ def hybrid_trajectory(
             "initializer_gate_valid_fraction": float(
                 np.mean(initializer_gate_valid)
             ),
-            "maximum_replication_spread": finite_max(replication_spreads),
-            "mean_starts_attempted": float(np.mean(starts_attempted)),
-            "mean_initializer_successes": float(np.mean(successes)),
-            "mean_accepted_starts": float(np.mean(accepted_starts)),
-            "mean_refinement_successes": float(
-                np.mean(refinement_successes)
-            ),
         })
+        if kcbs.selection_rule == "replicated_best":
+            metrics.update({
+                "maximum_replication_spread": finite_max(replication_spreads),
+                "mean_starts_attempted": float(np.mean(starts_attempted)),
+                "mean_initializer_successes": float(np.mean(successes)),
+                "mean_accepted_starts": float(np.mean(accepted_starts)),
+                "mean_refinement_successes": float(
+                    np.mean(refinement_successes)
+                ),
+            })
     output = {
         **metrics,
         "beta": beta,
@@ -427,15 +460,26 @@ def hybrid_trajectory(
             "starts_attempted": starts_attempted,
             "feasible_values": feasible_values,
             "feasible_adjacent_overlaps": feasible_adjacent_overlaps,
-            "replication_spreads": replication_spreads,
             "initializer_gate_valid": initializer_gate_valid,
         })
+        if kcbs.selection_rule == "replicated_best":
+            output["replication_spreads"] = replication_spreads
+        else:
+            output["best_minus_second_best_score_gaps"] = (
+                best_minus_second_best_score_gaps
+            )
     return output
 
 
 def _hybrid_worker(
     task: tuple,
-) -> tuple[int, int, dict[str, float], dict[str, np.ndarray] | None]:
+) -> tuple[
+    int,
+    int,
+    dict[str, float],
+    dict[str, np.ndarray] | None,
+    dict[str, np.ndarray | int] | None,
+]:
     (
         i,
         j,
@@ -456,8 +500,14 @@ def _hybrid_worker(
         seed=seed,
     )
     time_series_metrics = dict(TIME_SERIES_METRICS)
+    if kcbs.selection_rule == "best_feasible_fixed5":
+        time_series_metrics.pop("optimizer_successes")
     if kcbs.constraint_policy == "feasible_slsqp":
-        time_series_metrics.update(FEASIBLE_TIME_SERIES_METRICS)
+        time_series_metrics.update(
+            BEST_FEASIBLE_TIME_SERIES_METRICS
+            if kcbs.selection_rule == "best_feasible_fixed5"
+            else FEASIBLE_TIME_SERIES_METRICS
+        )
     series = (
         {
             saved_name: np.asarray(result[result_name])
@@ -466,18 +516,37 @@ def _hybrid_worker(
         if store_time_series
         else None
     )
+    restart_diagnostics = None
+    if kcbs.selection_rule == "best_feasible_fixed5":
+        score_gaps = np.asarray(
+            result["best_minus_second_best_score_gaps"], dtype=float
+        )
+        accepted_starts = np.asarray(result["accepted_starts"], dtype=int)
+        restart_diagnostics = {
+            "finite_score_gaps": score_gaps[np.isfinite(score_gaps)],
+            "fewer_than_two_accepted_starts": int(
+                np.count_nonzero(accepted_starts < 2)
+            ),
+            "no_accepted_start": int(np.count_nonzero(accepted_starts == 0)),
+        }
     return (
         int(i),
         int(j),
         {
             name: float(result[name])
             for name in (
-                GRID_METRICS
+                BASE_GRID_METRICS
+                + (
+                    BEST_FEASIBLE_GRID_METRICS
+                    if kcbs.selection_rule == "best_feasible_fixed5"
+                    else FEASIBLE_GRID_METRICS
+                )
                 if kcbs.constraint_policy == "feasible_slsqp"
                 else BASE_GRID_METRICS
             )
         },
         series,
+        restart_diagnostics,
     )
 
 
@@ -526,7 +595,7 @@ def hybrid_grid(
     deduplicate_sphere: bool = True,
     store_time_series: bool = False,
     progress: bool = True,
-) -> dict[str, np.ndarray]:
+) -> dict[str, np.ndarray | float | int]:
     """Compute a deterministic hybrid field on a spherical angle grid."""
 
     from src.utils.parallel import resolve_workers, run_parallel_unordered
@@ -539,11 +608,13 @@ def hybrid_grid(
         raise ValueError("theta and phi must each contain at least two points")
 
     powers = cumulative_unitaries(unitary, n_steps)
-    grid_metrics = (
-        GRID_METRICS
-        if kcbs.constraint_policy == "feasible_slsqp"
-        else BASE_GRID_METRICS
-    )
+    grid_metrics = BASE_GRID_METRICS
+    if kcbs.constraint_policy == "feasible_slsqp":
+        grid_metrics += (
+            BEST_FEASIBLE_GRID_METRICS
+            if kcbs.selection_rule == "best_feasible_fixed5"
+            else FEASIBLE_GRID_METRICS
+        )
     grids = {
         name: np.full((theta_values.size, phi_values.size), np.nan, dtype=float)
         for name in grid_metrics
@@ -570,8 +641,14 @@ def hybrid_grid(
     time_series = None
     if store_time_series:
         time_series_dtypes = dict(TIME_SERIES_DTYPES)
+        if kcbs.selection_rule == "best_feasible_fixed5":
+            time_series_dtypes.pop("optimizer_successes")
         if kcbs.constraint_policy == "feasible_slsqp":
-            time_series_dtypes.update(FEASIBLE_TIME_SERIES_DTYPES)
+            time_series_dtypes.update(
+                BEST_FEASIBLE_TIME_SERIES_DTYPES
+                if kcbs.selection_rule == "best_feasible_fixed5"
+                else FEASIBLE_TIME_SERIES_DTYPES
+            )
         time_series = {
             name: np.full(
                 series_shape,
@@ -593,13 +670,26 @@ def hybrid_grid(
             desc="hybrid field",
         )
 
-    for i, j, values, series in results:
+    restart_gap_chunks: list[np.ndarray] = []
+    fewer_than_two_accepted_starts = 0
+    no_accepted_start = 0
+    for i, j, values, series, restart_diagnostics in results:
         for target_i, target_j in targets[(i, j)]:
             for name, value in values.items():
                 grids[name][target_i, target_j] = value
             if time_series is not None and series is not None:
                 for name, series_values in series.items():
                     time_series[name][target_i, target_j] = series_values
+        if restart_diagnostics is not None:
+            finite_score_gaps = np.asarray(
+                restart_diagnostics["finite_score_gaps"], dtype=float
+            )
+            if finite_score_gaps.size:
+                restart_gap_chunks.append(finite_score_gaps)
+            fewer_than_two_accepted_starts += int(
+                restart_diagnostics["fewer_than_two_accepted_starts"]
+            )
+            no_accepted_start += int(restart_diagnostics["no_accepted_start"])
 
     canonical_source_mask = np.zeros(
         (theta_values.size, phi_values.size), dtype=bool
@@ -614,6 +704,32 @@ def hybrid_grid(
     }
     if time_series is not None:
         output.update(time_series)
+    if kcbs.selection_rule == "best_feasible_fixed5":
+        output["trajectory_valid_mask"] = np.isclose(
+            grids["optimizer_success_fraction"], 1.0, rtol=0.0, atol=1e-12
+        )
+        finite_gaps = (
+            np.concatenate(restart_gap_chunks)
+            if restart_gap_chunks
+            else np.empty(0, dtype=float)
+        )
+        output.update({
+            "best_minus_second_best_score_gap_median": (
+                float(np.median(finite_gaps)) if finite_gaps.size else np.nan
+            ),
+            "best_minus_second_best_score_gap_95th_percentile": (
+                float(np.percentile(finite_gaps, 95.0))
+                if finite_gaps.size
+                else np.nan
+            ),
+            "best_minus_second_best_score_gap_maximum": (
+                float(np.max(finite_gaps)) if finite_gaps.size else np.nan
+            ),
+            "state_time_points_with_fewer_than_two_accepted_starts": (
+                fewer_than_two_accepted_starts
+            ),
+            "state_time_points_with_no_accepted_start": no_accepted_start,
+        })
     return output
 
 
@@ -749,7 +865,11 @@ def run_hybrid(config: dict, seed: int, workers: int) -> tuple[dict, dict, dict,
             required_grid_metrics.remove("mean_penalty")
             required_grid_metrics.extend(
                 name
-                for name in FEASIBLE_GRID_METRICS
+                for name in (
+                    BEST_FEASIBLE_GRID_METRICS
+                    if kcbs.selection_rule == "best_feasible_fixed5"
+                    else FEASIBLE_GRID_METRICS
+                )
                 if name
                 not in {
                     "hybrid_initializer_raw",
@@ -770,6 +890,15 @@ def run_hybrid(config: dict, seed: int, workers: int) -> tuple[dict, dict, dict,
         except RuntimeError as exc:
             completion_failure = str(exc)
 
+    kcbs_summary = asdict(kcbs)
+    if kcbs.selection_rule == "best_feasible_fixed5":
+        for obsolete_setting in (
+            "retry_block_size",
+            "replication_tolerance",
+            "minimum_replicates",
+        ):
+            kcbs_summary.pop(obsolete_setting)
+
     summary = {
         "paper_quality_status": (
             "failed" if completion_failure is not None else "complete"
@@ -786,36 +915,74 @@ def run_hybrid(config: dict, seed: int, workers: int) -> tuple[dict, dict, dict,
         "maximum_adjacent_projector_overlap": float(
             np.nanmax(arrays["max_adjacent_overlap"]) ** 2
         ),
-        "kcbs_settings": kcbs,
+        "kcbs_settings": kcbs_summary,
         "temporal_settings": temporal,
     }
-    if kcbs.constraint_policy == "feasible_slsqp" and "starts_attempted" in arrays:
+    if kcbs.constraint_policy == "feasible_slsqp" and "valid_mask" in arrays:
         canonical = arrays["canonical_source_mask"]
-        state_time_points = int(arrays["starts_attempted"][canonical].size)
-        summary["candidate_convergence_canonical_sources"] = {
-            "state_time_points": state_time_points,
-            "starts_attempted": int(
-                np.sum(arrays["starts_attempted"][canonical])
-            ),
-            "initializer_converged": int(
-                np.sum(arrays["optimizer_successes"][canonical])
-            ),
-            "refinement_converged": int(
-                np.sum(arrays["refinement_successes"][canonical])
-            ),
-            "accepted_feasible_starts": int(
-                np.sum(arrays["accepted_starts"][canonical])
-            ),
-            "maximum_replication_spread": float(
-                np.nanmax(arrays["replication_spreads"][canonical])
-            ),
-        }
+        if kcbs.selection_rule == "replicated_best":
+            convergence_summary = {
+                "state_time_points": int(
+                    arrays["starts_attempted"][canonical].size
+                ),
+                "starts_attempted": int(
+                    np.sum(arrays["starts_attempted"][canonical])
+                ),
+                "initializer_converged": int(
+                    np.sum(arrays["optimizer_successes"][canonical])
+                ),
+                "refinement_converged": int(
+                    np.sum(arrays["refinement_successes"][canonical])
+                ),
+                "accepted_feasible_starts": int(
+                    np.sum(arrays["accepted_starts"][canonical])
+                ),
+                "maximum_replication_spread": float(
+                    np.nanmax(arrays["replication_spreads"][canonical])
+                ),
+            }
+        else:
+            convergence_summary = {
+                "state_time_points": int(arrays["valid_mask"][canonical].size),
+                "best_minus_second_best_accepted_score_gap": {
+                    "median": float(
+                        arrays["best_minus_second_best_score_gap_median"]
+                    ),
+                    "95th_percentile": float(
+                        arrays[
+                            "best_minus_second_best_score_gap_95th_percentile"
+                        ]
+                    ),
+                    "maximum": float(
+                        arrays["best_minus_second_best_score_gap_maximum"]
+                    ),
+                },
+                "state_time_points_with_fewer_than_two_accepted_starts": int(
+                    arrays[
+                        "state_time_points_with_fewer_than_two_accepted_starts"
+                    ]
+                ),
+            }
+        summary["candidate_convergence_canonical_sources"] = convergence_summary
         initializer_gate_valid = arrays["initializer_gate_valid_mask"][canonical]
         feasible_valid = arrays["valid_mask"][canonical]
+        valid_trajectories = np.all(feasible_valid, axis=-1)
         summary["candidate_validity_canonical_sources"] = {
             "state_time_points": int(initializer_gate_valid.size),
             "penalty_gate_valid_fraction": float(np.mean(initializer_gate_valid)),
             "feasible_valid_fraction": float(np.mean(feasible_valid)),
+            "feasible_valid_state_time_points": int(np.count_nonzero(feasible_valid)),
+            "feasible_invalid_state_time_points": int(
+                np.count_nonzero(~feasible_valid)
+            ),
+            "state_time_points_with_no_accepted_start": int(
+                arrays["state_time_points_with_no_accepted_start"]
+                if kcbs.selection_rule == "best_feasible_fixed5"
+                else np.count_nonzero(arrays["accepted_starts"][canonical] == 0)
+            ),
+            "trajectories": int(valid_trajectories.size),
+            "valid_trajectories": int(np.count_nonzero(valid_trajectories)),
+            "masked_trajectories": int(np.count_nonzero(~valid_trajectories)),
         }
     figure_name = str(config.get("figure_name", "hybrid_field"))
 
@@ -880,5 +1047,9 @@ def run_hybrid(config: dict, seed: int, workers: int) -> tuple[dict, dict, dict,
                 arrays["hybrid_mean"] - arrays["hybrid_penalty_gate_raw"]
             ),
         })
+        if kcbs.selection_rule == "best_feasible_fixed5":
+            field_table["feasible_trajectory_valid"] = arrays[
+                "trajectory_valid_mask"
+            ]
     tables = {"field": field_table}
     return arrays, summary, figures, tables

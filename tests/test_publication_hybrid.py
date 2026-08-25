@@ -6,6 +6,7 @@ from src.publication.hybrid import (
     FEASIBLE_TIME_SERIES_METRICS,
     GRID_METRICS,
     TIME_SERIES_METRICS,
+    KCBSObservation,
     _canonical_grid_sources,
     cumulative_unitaries,
     evaluate_kcbs_state,
@@ -106,6 +107,78 @@ def test_feasible_grid_retains_lean_reviewer_diagnostics():
     assert np.all(np.isfinite(grid["hybrid_initializer_penalized"]))
     assert np.all(np.isfinite(grid["feasible_scores"]))
     assert np.all(np.isfinite(grid["hybrid_mean"]))
+
+
+def test_best_feasible_fixed5_masks_only_the_incomplete_trajectory(monkeypatch):
+    calls = 0
+
+    def fake_evaluation(_rho, _settings, *, seed, x0=None):
+        del seed, x0
+        nonlocal calls
+        accepted_starts = 1 if calls == 0 else (0 if calls == 1 else 5)
+        valid = accepted_starts > 0
+        calls += 1
+        return KCBSObservation(
+            score=2.1 if valid else np.nan,
+            beta=0.2 if valid else np.nan,
+            raw_value=2.05,
+            penalized_value=2.04,
+            penalty=0.01,
+            max_adjacent_overlap=1e-13 if valid else np.nan,
+            initializer_max_adjacent_overlap=1e-4,
+            n_success=5,
+            accepted_starts=accepted_starts,
+            refinement_successes=accepted_starts,
+            starts_attempted=5,
+            valid=valid,
+            params=None,
+            feasible_adjacent_overlap=1e-13 if valid else np.nan,
+            replication_spread=np.nan,
+            best_minus_second_best_score_gap=(
+                1e-4 if accepted_starts >= 2 else np.nan
+            ),
+        )
+
+    monkeypatch.setattr("src.publication.hybrid.evaluate_kcbs_state", fake_evaluation)
+    settings = KCBSSettings(
+        constraint_policy="feasible_slsqp",
+        selection_rule="best_feasible_fixed5",
+        n_trials=5,
+        maximum_trials=5,
+        score_kind="raw",
+        clip_beta=False,
+        max_adjacent_overlap=None,
+    )
+    grid = hybrid_grid(
+        U_qkt(0.5, 0.1, 1),
+        np.linspace(0.0, np.pi, 3),
+        np.linspace(-np.pi, np.pi, 3),
+        n_steps=2,
+        kcbs=settings,
+        seed=23,
+        workers=1,
+        store_time_series=True,
+        progress=False,
+    )
+
+    assert np.count_nonzero(~grid["trajectory_valid_mask"]) == 3
+    assert np.any(grid["trajectory_valid_mask"])
+    np.testing.assert_array_equal(grid["valid_mask"][0, 0], [True, False])
+    assert np.all(np.isnan(grid["hybrid_mean"][0]))
+    assert np.any(np.isfinite(grid["hybrid_mean"][1:]))
+    assert int(grid["state_time_points_with_no_accepted_start"]) == 1
+    assert int(
+        grid["state_time_points_with_fewer_than_two_accepted_starts"]
+    ) == 2
+    assert grid["best_minus_second_best_score_gap_median"] == 1e-4
+    for dense_restart_name in (
+        "optimizer_successes",
+        "starts_attempted",
+        "accepted_starts",
+        "refinement_successes",
+        "replication_spreads",
+    ):
+        assert dense_restart_name not in grid
 
 
 def test_invalid_candidate_does_not_expose_a_feasible_score():

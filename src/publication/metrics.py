@@ -13,6 +13,7 @@ KCBS_NORMALIZATION = float(np.sqrt(5.0) - CLASSICAL_BOUND)
 
 ScoreKind = Literal["raw", "penalized"]
 ConstraintPolicy = Literal["penalty_gate", "feasible_slsqp"]
+SelectionRule = Literal["replicated_best", "best_feasible_fixed5"]
 
 
 @dataclass(frozen=True)
@@ -21,6 +22,7 @@ class KCBSSettings:
 
     n_trials: int = 5
     constraint_policy: ConstraintPolicy = "penalty_gate"
+    selection_rule: SelectionRule = "replicated_best"
     score_kind: ScoreKind = "raw"
     optimizer_ftol: float = 1e-6
     beta_threshold_offset: float = 0.0
@@ -47,6 +49,21 @@ class KCBSSettings:
             raise ValueError(
                 "constraint_policy must be 'penalty_gate' or 'feasible_slsqp'"
             )
+        if self.selection_rule not in {
+            "replicated_best",
+            "best_feasible_fixed5",
+        }:
+            raise ValueError(
+                "selection_rule must be 'replicated_best' or "
+                "'best_feasible_fixed5'"
+            )
+        if (
+            self.selection_rule == "best_feasible_fixed5"
+            and self.constraint_policy != "feasible_slsqp"
+        ):
+            raise ValueError(
+                "best_feasible_fixed5 requires constraint_policy: feasible_slsqp"
+            )
         if self.score_kind not in {"raw", "penalized"}:
             raise ValueError("score_kind must be 'raw' or 'penalized'")
         if self.optimizer_ftol <= 0:
@@ -62,17 +79,28 @@ class KCBSSettings:
                 raise ValueError(
                     "retry_block_size and constrained_maxiter must be positive"
                 )
-            if self.minimum_replicates < 2:
+            if (
+                self.selection_rule == "replicated_best"
+                and self.minimum_replicates < 2
+            ):
                 raise ValueError("minimum_replicates must be at least 2")
+            if self.selection_rule == "best_feasible_fixed5" and (
+                self.n_trials != 5 or self.maximum_trials != 5
+            ):
+                raise ValueError(
+                    "best_feasible_fixed5 requires n_trials and maximum_trials "
+                    "to both equal 5"
+                )
             positive = (
                 self.constrained_ftol,
                 self.feasibility_tolerance,
                 self.stationarity_tolerance,
-                self.replication_tolerance,
                 self.smallest_singular_value_guard,
                 self.condition_number_guard,
                 self.initializer_comparison_gate,
             )
+            if self.selection_rule == "replicated_best":
+                positive = (*positive, self.replication_tolerance)
             if any(
                 not np.isfinite(value) or value <= 0.0 for value in positive
             ):
@@ -91,12 +119,13 @@ class KCBSSettings:
             if self.warm_start:
                 raise ValueError("feasible_slsqp requires warm_start: false")
 
-    def feasible_solver_options(self) -> dict[str, int | float]:
+    def feasible_solver_options(self) -> dict[str, int | float | str]:
         """Map publication settings to the constrained solver interface."""
 
         return {
             "initial_trials": self.n_trials,
             "maximum_trials": self.maximum_trials,
+            "selection_rule": self.selection_rule,
             "retry_block_size": self.retry_block_size,
             "initializer_ftol": self.optimizer_ftol,
             "constrained_ftol": self.constrained_ftol,
@@ -120,6 +149,7 @@ class KCBSSettings:
             constraint_policy=str(
                 values.get("constraint_policy", "penalty_gate")
             ),
+            selection_rule=str(values.get("selection_rule", "replicated_best")),
             score_kind=str(values.get("score_kind", "raw")),
             optimizer_ftol=float(values.get("optimizer_ftol", 1e-6)),
             beta_threshold_offset=float(values.get("beta_threshold_offset", 0.0)),
