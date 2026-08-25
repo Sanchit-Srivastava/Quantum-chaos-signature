@@ -15,9 +15,10 @@ with an error after saving it.
 
 Let `N_k`, `N_s`, `N_t`, `N_theta`, and `N_phi` denote the number of kick strengths,
 sampled states, time steps, polar angles, and azimuthal angles. Scalar entries in an
-NPZ have shape `()`. Large per-time floating-point arrays are stored as `float32` to
-keep the result bundles manageable; the aggregate fields and summary statistics use
-`float64`. Validity masks are Boolean and optimizer success counts use `int16`.
+NPZ have shape `()`. Large per-time floating-point arrays are generally stored as
+`float32` to keep the result bundles manageable; selected feasible scores are retained
+as `float64`, and aggregate fields and summary statistics use `float64`. Validity masks
+are Boolean and optimizer success counts use `int16`.
 
 ## Reading the files
 
@@ -53,13 +54,21 @@ The main NPZ entries are `kappas`, `soft_occupancy`, `stderr`, and
 `optimizer_seeds` have shape `(N_k,)`, while `sample_theta` and `sample_phi`
 have shape `(N_k, N_s)`. The per-time arrays `raw_scores`, `penalized_scores`,
 `orthogonality_penalties`, `adjacent_overlaps`, `optimizer_successes`, and
-`valid_mask` have shape `(N_k, N_s, N_t)`. These arrays allow the soft center,
-width, and residual cutoff to be re-examined without repeating the KCBS
-optimizations. Scalar entries record `p`, `n_steps`, `n_samples`,
-`soft_threshold_offset`, and `soft_width`.
+`valid_mask` have shape `(N_k, N_s, N_t)`. For `feasible_slsqp` with
+`best_feasible_fixed5`, `reportable_scores` has the same shape and contains the
+selected feasible raw KCBS score as `float64`; `raw_scores` and `penalized_scores`
+remain the separately saved penalty-initializer diagnostics and must not be used to
+reweight the feasible curve. `trajectory_valid_mask` has shape `(N_k, N_s)`, and
+`valid_trajectory_counts`, `masked_trajectory_counts`, and
+`trajectory_valid_fractions` have shape `(N_k,)`. Reweighting uses
+`reportable_scores` only, averages times only within complete trajectories, and then
+averages the valid state means at each kick strength. Scalar entries record `p`,
+`n_steps`, `n_samples`, `soft_threshold_offset`, and `soft_width`.
 
 `curve.csv` has one row per kick strength and columns `kappa`, `soft_occupancy`,
-`standard_error`, and `optimizer_valid_fraction`.
+`standard_error`, and `optimizer_valid_fraction`. Feasible fixed-five bundles also
+include `valid_trajectory_count`, `masked_trajectory_count`, and
+`trajectory_valid_fraction`.
 
 ### Classical phase portrait (`classical_phase_space`)
 

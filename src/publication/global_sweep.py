@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from typing import Iterable
 
 import numpy as np
@@ -56,7 +57,7 @@ def soft_occupancy_single_kappa(
     threshold_offset: float = 0.01,
     width: float = 0.05,
     seed: int = 0,
-) -> dict[str, np.ndarray | float]:
+) -> dict[str, np.ndarray | float | int]:
     """Average soft occupancy over coherent initial states and times."""
 
     matrix = np.asarray(unitary, dtype=complex)
@@ -79,6 +80,12 @@ def soft_occupancy_single_kappa(
     adjacent_overlaps = np.full_like(raw_scores, np.nan)
     optimizer_successes = np.zeros((theta_values.size, n_steps), dtype=np.int16)
     valid_mask = np.zeros((theta_values.size, n_steps), dtype=bool)
+    feasible_reporting = kcbs.constraint_policy == "feasible_slsqp"
+    reportable_scores = (
+        np.full((theta_values.size, n_steps), np.nan, dtype=np.float64)
+        if feasible_reporting
+        else None
+    )
 
     for sample_index, (theta_value, phi_value) in enumerate(
         zip(theta_values, phi_values, strict=True)
@@ -103,6 +110,8 @@ def soft_occupancy_single_kappa(
             valid[time_index] = observation.valid
             raw_scores[sample_index, time_index] = observation.raw_value
             penalized_scores[sample_index, time_index] = observation.penalized_value
+            if reportable_scores is not None:
+                reportable_scores[sample_index, time_index] = observation.score
             overlaps[time_index] = observation.max_adjacent_overlap
             penalties[time_index] = observation.penalty
             optimizer_successes[sample_index, time_index] = observation.n_success
@@ -119,8 +128,23 @@ def soft_occupancy_single_kappa(
         orthogonality_penalties[sample_index] = penalties
         valid_mask[sample_index] = valid
         state_valid_fractions[sample_index] = float(np.mean(valid))
+        include_state = (
+            bool(
+                np.all(
+                    valid
+                    & np.isfinite(reportable_scores[sample_index])
+                )
+            )
+            if reportable_scores is not None
+            else bool(np.any(valid))
+        )
+        if include_state:
+            state_means[sample_index] = float(
+                np.mean(weights)
+                if feasible_reporting
+                else np.nanmean(weights)
+            )
         if np.any(valid):
-            state_means[sample_index] = float(np.nanmean(weights))
             state_max_overlaps[sample_index] = float(np.nanmax(overlaps))
             state_mean_penalties[sample_index] = float(np.nanmean(penalties))
 
@@ -136,7 +160,7 @@ def soft_occupancy_single_kappa(
             else float("nan")
         )
 
-    return {
+    output: dict[str, np.ndarray | float | int] = {
         "mean": mean,
         "stderr": stderr,
         "state_means": state_means,
@@ -151,9 +175,28 @@ def soft_occupancy_single_kappa(
         "optimizer_successes": optimizer_successes,
         "valid_mask": valid_mask,
     }
+    if reportable_scores is not None:
+        trajectory_valid_mask = np.all(
+            valid_mask & np.isfinite(reportable_scores), axis=-1
+        )
+        output.update(
+            {
+                "reportable_scores": reportable_scores,
+                "trajectory_valid_mask": trajectory_valid_mask,
+                "valid_trajectory_count": int(
+                    np.count_nonzero(trajectory_valid_mask)
+                ),
+                "masked_trajectory_count": int(
+                    np.count_nonzero(~trajectory_valid_mask)
+                ),
+            }
+        )
+    return output
 
 
-def _sweep_worker(task: tuple) -> tuple[int, dict[str, np.ndarray | float]]:
+def _sweep_worker(
+    task: tuple,
+) -> tuple[int, dict[str, np.ndarray | float | int]]:
     (
         index,
         p,
@@ -258,6 +301,17 @@ def soft_occupancy_sweep(
     adjacent_overlaps = np.full(time_shape, np.nan, dtype=np.float32)
     optimizer_successes = np.zeros(time_shape, dtype=np.int16)
     valid_mask = np.zeros(time_shape, dtype=bool)
+    feasible_reporting = kcbs.constraint_policy == "feasible_slsqp"
+    reportable_scores = (
+        np.full(time_shape, np.nan, dtype=np.float64)
+        if feasible_reporting
+        else None
+    )
+    trajectory_valid_mask = (
+        np.zeros((kappa_values.size, n_samples), dtype=bool)
+        if feasible_reporting
+        else None
+    )
 
     n_workers = resolve_workers(workers)
     if n_workers == 1:
@@ -289,6 +343,9 @@ def soft_occupancy_sweep(
         adjacent_overlaps[index] = result["adjacent_overlaps"]
         optimizer_successes[index] = result["optimizer_successes"]
         valid_mask[index] = result["valid_mask"]
+        if reportable_scores is not None and trajectory_valid_mask is not None:
+            reportable_scores[index] = result["reportable_scores"]
+            trajectory_valid_mask[index] = result["trajectory_valid_mask"]
 
     output = {
         "kappas": kappa_values,
@@ -310,6 +367,23 @@ def soft_occupancy_sweep(
         "optimizer_successes": optimizer_successes,
         "valid_mask": valid_mask,
     }
+    if reportable_scores is not None and trajectory_valid_mask is not None:
+        valid_trajectory_counts = np.count_nonzero(
+            trajectory_valid_mask, axis=-1
+        ).astype(np.int32)
+        output.update(
+            {
+                "reportable_scores": reportable_scores,
+                "trajectory_valid_mask": trajectory_valid_mask,
+                "valid_trajectory_counts": valid_trajectory_counts,
+                "masked_trajectory_counts": (
+                    n_samples - valid_trajectory_counts
+                ).astype(np.int32),
+                "trajectory_valid_fractions": (
+                    valid_trajectory_counts.astype(float) / n_samples
+                ),
+            }
+        )
     return output
 
 
@@ -376,10 +450,13 @@ def run_global(config: dict, seed: int, workers: int) -> tuple[dict, dict, dict,
     width = float(params["soft_width"])
     common_samples = bool(params.get("common_samples", True))
     kcbs = KCBSSettings.from_mapping(params["kcbs"])
-    if kcbs.constraint_policy == "feasible_slsqp":
+    if (
+        kcbs.constraint_policy == "feasible_slsqp"
+        and kcbs.selection_rule != "best_feasible_fixed5"
+    ):
         raise ValueError(
-            "feasible_slsqp candidate configs currently support only "
-            "hybrid_phase_space"
+            "global feasible_slsqp runs require selection_rule: "
+            "best_feasible_fixed5"
         )
 
     arrays = soft_occupancy_sweep(
@@ -417,6 +494,16 @@ def run_global(config: dict, seed: int, workers: int) -> tuple[dict, dict, dict,
         except RuntimeError as exc:
             completion_failure = str(exc)
 
+    kcbs_summary: KCBSSettings | dict[str, object] = kcbs
+    if kcbs.selection_rule == "best_feasible_fixed5":
+        kcbs_summary = asdict(kcbs)
+        for obsolete_setting in (
+            "retry_block_size",
+            "replication_tolerance",
+            "minimum_replicates",
+        ):
+            kcbs_summary.pop(obsolete_setting)
+
     summary = {
         "paper_quality_status": (
             "failed" if completion_failure is not None else "complete"
@@ -426,8 +513,33 @@ def run_global(config: dict, seed: int, workers: int) -> tuple[dict, dict, dict,
         "minimum_optimizer_valid_fraction": float(
             np.min(arrays["optimizer_valid_fraction"])
         ),
-        "kcbs_settings": kcbs,
+        "kcbs_settings": kcbs_summary,
     }
+    if kcbs.constraint_policy == "feasible_slsqp":
+        valid_counts = arrays["valid_trajectory_counts"]
+        masked_counts = arrays["masked_trajectory_counts"]
+        summary.update(
+            {
+                "saved_score_arrays": {
+                    "reportable": "reportable_scores",
+                    "initializer_raw": "raw_scores",
+                    "initializer_penalized": "penalized_scores",
+                    "state_time_validity": "valid_mask",
+                    "trajectory_validity": "trajectory_valid_mask",
+                },
+                "trajectory_validity": {
+                    "total_trajectories": int(kappas.size * n_samples),
+                    "valid_trajectories": int(np.sum(valid_counts)),
+                    "masked_trajectories": int(np.sum(masked_counts)),
+                    "minimum_valid_trajectories_per_kappa": int(
+                        np.min(valid_counts)
+                    ),
+                    "maximum_masked_trajectories_per_kappa": int(
+                        np.max(masked_counts)
+                    ),
+                },
+            }
+        )
     figures = {}
     try:
         figures[str(config.get("figure_name", "figure_1"))] = (
@@ -451,4 +563,16 @@ def run_global(config: dict, seed: int, workers: int) -> tuple[dict, dict, dict,
             "optimizer_valid_fraction": arrays["optimizer_valid_fraction"],
         }
     }
+    if kcbs.constraint_policy == "feasible_slsqp":
+        tables["curve"].update(
+            {
+                "valid_trajectory_count": arrays["valid_trajectory_counts"],
+                "masked_trajectory_count": arrays[
+                    "masked_trajectory_counts"
+                ],
+                "trajectory_valid_fraction": arrays[
+                    "trajectory_valid_fractions"
+                ],
+            }
+        )
     return arrays, summary, figures, tables

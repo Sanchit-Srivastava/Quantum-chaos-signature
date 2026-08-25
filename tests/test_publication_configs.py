@@ -118,6 +118,50 @@ def test_revision_review_configs_select_fixed_five_without_replication_gate():
     assert all(path.startswith("results/revision_review/") for path in output_dirs)
 
 
+def test_revision_review_global_config_is_the_approved_moderate_sweep():
+    config = load_config(
+        CONFIG_ROOT
+        / "revision_review/figure_1_global_79x200_feasible_slsqp.yaml"
+    )
+    params = config["parameters"]
+    kcbs = params["kcbs"]
+    settings = KCBSSettings.from_mapping(kcbs)
+    approved_phase_space = load_config(
+        CONFIG_ROOT / "revision_review/figure_2d_hybrid_kappa_2p5_120.yaml"
+    )
+
+    assert config["profile"] == "revision_review_best_feasible_fixed5_2026_08"
+    assert config["experiment"] == "global_soft_occupancy"
+    assert config["seed"] == 123
+    assert config["workers"] == 8
+    assert config["require_complete_optimization"] is False
+    assert config["output_dir"] == (
+        "results/revision_review/figure_1_global_79x200_feasible_slsqp"
+    )
+    assert params["p"] == 0.5
+    assert params["kappa_min"] == 0.1
+    assert params["kappa_max"] == 4.0
+    assert params["n_kappa"] == 79
+    assert (params["kappa_max"] - params["kappa_min"]) / (
+        params["n_kappa"] - 1
+    ) == pytest.approx(0.05)
+    assert params["n_samples"] == 200
+    assert params["n_steps"] == 100
+    assert params["common_samples"] is False
+    assert params["soft_threshold_offset"] == 0.01
+    assert params["soft_width"] == 0.05
+    assert kcbs == approved_phase_space["parameters"]["kcbs"]
+    assert settings.constraint_policy == "feasible_slsqp"
+    assert settings.selection_rule == "best_feasible_fixed5"
+    assert settings.n_trials == settings.maximum_trials == 5
+    assert settings.score_kind == "raw"
+    assert settings.clip_beta is False
+    assert settings.max_adjacent_overlap is None
+    assert settings.warm_start is False
+    assert "replication_tolerance" not in kcbs
+    assert "minimum_replicates" not in kcbs
+
+
 def test_feasible_policy_rejects_historical_score_shortcuts():
     with pytest.raises(ValueError, match="requires score_kind: raw"):
         KCBSSettings(
