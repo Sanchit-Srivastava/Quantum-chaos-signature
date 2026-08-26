@@ -1,0 +1,35 @@
+profile: smoke
+experiment: negative_controls
+seed: 42
+workers: 1
+require_complete_optimization: true
+output_dir: results/smoke/negative_controls
+plot_formats: [png]
+
+inputs:
+  comparison_data: results/smoke/figures_3_4/data.npz
+
+parameters:
+  p: 0.5
+  kappa: 2.5
+  n_steps: 3
+  ftle_n_steps: 10
+  ftle_transient: 2
+  project_initial_tangent: false
+  ftle_threshold: 0.15
+  random_unitary_seed: 0
+  controls: [twist_only, commuting, random_matched]
+  deduplicate_sphere: true
+  kcbs:
+    constraint_policy: penalty_gate
+    n_trials: 3
+    score_kind: raw
+    optimizer_ftol: 1.0e-6
+    beta_threshold_offset: 0.0
+    clip_beta: true
+    max_adjacent_overlap: 1.0e-3
+    warm_start: false
+  temporal:
+    tau_pair: 0.1
+    tau_alt: 0.1
+    alt_threshold: 0.5

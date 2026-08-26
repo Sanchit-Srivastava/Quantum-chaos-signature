@@ -1,0 +1,15 @@
+profile: smoke
+experiment: classical_phase_space
+seed: 42
+workers: 1
+output_dir: results/smoke/figure_2a
+figure_name: figure_2a
+plot_formats: [png]
+
+parameters:
+  p: 0.5
+  kappa: 0.1
+  grid_size: 3
+  n_steps: 3
+  marker_size: 1.0
+  marker_alpha: 0.5

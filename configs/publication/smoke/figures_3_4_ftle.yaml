@@ -1,0 +1,21 @@
+profile: smoke
+experiment: ftle_comparison
+seed: 42
+workers: 1
+output_dir: results/smoke/figures_3_4
+plot_formats: [png]
+
+inputs:
+  hybrid_data: results/smoke/figure_2d/data.npz
+
+parameters:
+  p: 0.5
+  kappa: 2.5
+  hybrid_n_steps: 3
+  n_steps: 10
+  transient: 2
+  ftle_threshold: 0.15
+  project_initial_tangent: false
+  sensitivity_thresholds: [0.095, 0.15, 0.25]
+  detector_tau_values: [0.075, 0.1]
+  detector_eta_values: [0.4, 0.6]

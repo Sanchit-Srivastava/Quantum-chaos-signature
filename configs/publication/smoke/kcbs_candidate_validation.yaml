@@ -1,0 +1,41 @@
+profile: candidate_feasible_validation_smoke
+provenance_status: work_in_progress_requires_author_review
+experiment: kcbs_candidate_validation
+seed: 42
+workers: 2
+require_complete_optimization: true
+output_dir: results/smoke/kcbs_candidate_validation
+plot_formats: [png]
+
+parameters:
+  p: 0.5
+  kappas: [0.1, 2.5]
+  n_steps: 3
+  resolution: 4
+  score_tolerance: 2.0e-10
+  process_tolerance: 1.0e-10
+  kcbs:
+    constraint_policy: feasible_slsqp
+    n_trials: 5
+    maximum_trials: 20
+    retry_block_size: 5
+    score_kind: raw
+    optimizer_ftol: 1.0e-6
+    constrained_ftol: 1.0e-12
+    constrained_maxiter: 1000
+    feasibility_tolerance: 1.0e-10
+    stationarity_tolerance: 1.0e-6
+    bound_tolerance: 1.0e-9
+    replication_tolerance: 1.0e-8
+    minimum_replicates: 2
+    smallest_singular_value_guard: 1.0e-8
+    condition_number_guard: 1.0e8
+    initializer_comparison_gate: 1.0e-3
+    beta_threshold_offset: 0.0
+    clip_beta: false
+    max_adjacent_overlap: null
+    warm_start: false
+  temporal:
+    tau_pair: 0.1
+    tau_alt: 0.1
+    alt_threshold: 0.5

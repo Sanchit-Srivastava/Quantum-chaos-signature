@@ -1,0 +1,37 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: python -m pip install --requirement requirements.txt
+      - name: Compile source
+        run: python -m compileall -q src run_publication.py plot_results.py
+      - name: Run tests
+        env:
+          MPLBACKEND: Agg
+        run: python -m pytest -q
+      - name: Verify submitted reference artifacts
+        env:
+          MPLBACKEND: Agg
+        run: python -m pytest -q -m validation
+      - name: Run publication smoke suite
+        env:
+          MPLBACKEND: Agg
+        run: |
+          python run_publication.py configs/publication/smoke/figure_1_global.yaml --overwrite
+          python run_publication.py configs/publication/smoke/figure_2a_classical.yaml --overwrite
+          python run_publication.py configs/publication/smoke/figure_2d_hybrid.yaml --overwrite
+          python run_publication.py configs/publication/smoke/figures_3_4_ftle.yaml --overwrite
+          python run_publication.py configs/publication/smoke/negative_controls.yaml --overwrite
+          python run_publication.py configs/publication/smoke/optimizer_validation.yaml --overwrite

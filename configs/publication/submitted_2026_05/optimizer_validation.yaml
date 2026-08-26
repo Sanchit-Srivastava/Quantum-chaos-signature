@@ -1,0 +1,15 @@
+profile: manuscript_equations_2026_05_reconstruction
+provenance_status: representative_state_selection_was_not_recorded
+experiment: optimizer_validation
+seed: 42
+workers: 1
+output_dir: results/submitted_2026_05/optimizer_validation
+
+parameters:
+  optimizer_ftol: 1.0e-6
+  trials_per_known_state: 120
+  p: 0.5
+  kappa: 2.5
+  n_evolved_states: 250
+  max_time: 200
+  evolved_trials: 5

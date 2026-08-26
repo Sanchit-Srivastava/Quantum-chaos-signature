@@ -1,0 +1,40 @@
+profile: revision_review_best_feasible_fixed5_2026_08
+provenance_status: review_calculation_requires_author_review
+experiment: hybrid_phase_space
+seed: 42
+workers: -1
+require_complete_optimization: false
+output_dir: results/revision_review/figure_2b_hybrid_kappa_0p1_120
+figure_name: figure_2b_hybrid_kappa_0p1_120
+plot_formats: [pdf, png]
+
+parameters:
+  p: 0.5
+  kappa: 0.1
+  n_steps: 200
+  resolution: 120
+  deduplicate_sphere: true
+  store_time_series: true
+  kcbs:
+    constraint_policy: feasible_slsqp
+    selection_rule: best_feasible_fixed5
+    n_trials: 5
+    maximum_trials: 5
+    score_kind: raw
+    optimizer_ftol: 1.0e-6
+    constrained_ftol: 1.0e-12
+    constrained_maxiter: 1000
+    feasibility_tolerance: 1.0e-10
+    stationarity_tolerance: 1.0e-6
+    bound_tolerance: 1.0e-9
+    smallest_singular_value_guard: 1.0e-8
+    condition_number_guard: 1.0e8
+    initializer_comparison_gate: 1.0e-3
+    beta_threshold_offset: 0.0
+    clip_beta: false
+    max_adjacent_overlap: null
+    warm_start: false
+  temporal:
+    tau_pair: 0.1
+    tau_alt: 0.1
+    alt_threshold: 0.5

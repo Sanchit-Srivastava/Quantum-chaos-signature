@@ -17,7 +17,8 @@ class KCBSResult:
     Attributes
     ----------
     value : float | None
-        Best violation value found (None if all trials failed)
+        Best penalized objective value found, ``raw_value - penalty``. This
+        retains the historical meaning of ``value`` for backward compatibility.
     params : np.ndarray | None
         Parameter vector (10,) achieving ``value`` or None
     n_trials : int
@@ -48,6 +49,26 @@ class KCBSResult:
         Starting parameter vectors used per trial
     trial_times : tuple[float | None, ...]
         Wall times per trial in seconds (None if profiling disabled)
+    raw_value : float | None
+        Unpenalized KCBS sum at ``params``.
+    orthogonality_residual : float | None
+        Sum of squared overlaps between adjacent KCBS directions.
+    penalty : float | None
+        Weighted orthogonality penalty subtracted from ``raw_value``.
+    penalty_weight : float
+        Weight multiplying ``orthogonality_residual``.
+    max_adjacent_overlap : float | None
+        Largest absolute overlap between adjacent KCBS directions.
+    optimizer_status : int | None
+        SciPy status code for the best successful trial, when available.
+    optimizer_message : str
+        SciPy message for the best successful trial.
+    optimizer_nit, optimizer_nfev, optimizer_njev : int | None
+        Iteration and evaluation counts for the best successful trial.
+    trial_terminal_params : tuple[np.ndarray | None, ...]
+        Finite terminal parameter vectors returned by each optimizer trial.
+        Entries are ``None`` when a trial raises or has no finite length-10
+        endpoint.
     """
 
     value: Optional[float]
@@ -66,6 +87,17 @@ class KCBSResult:
     trial_success: tuple[bool, ...] = ()
     trial_starts: tuple[np.ndarray, ...] = ()
     trial_times: tuple[float | None, ...] = ()
+    raw_value: Optional[float] = None
+    orthogonality_residual: Optional[float] = None
+    penalty: Optional[float] = None
+    penalty_weight: float = 1000.0
+    max_adjacent_overlap: Optional[float] = None
+    optimizer_status: Optional[int] = None
+    optimizer_message: str = ""
+    optimizer_nit: Optional[int] = None
+    optimizer_nfev: Optional[int] = None
+    optimizer_njev: Optional[int] = None
+    trial_terminal_params: tuple[np.ndarray | None, ...] = ()
 
     def __iter__(self):  # Allow tuple unpacking convenience
         yield self.value
@@ -80,6 +112,11 @@ class KCBSResult:
     @property
     def succeeded(self) -> bool:
         return self.value is not None
+
+    @property
+    def penalized_value(self) -> float | None:
+        """Return the legacy penalized value under an explicit name."""
+        return self.value
 
     @property
     def mean_trial_time(self) -> float | None:
@@ -103,6 +140,7 @@ class KCBSResult:
     def to_dict(self, include_starts: bool = False) -> dict:
         d = {
             "value": self.value,
+            "penalized_value": self.penalized_value,
             "params": self.params.tolist() if self.params is not None else None,
             "n_trials": self.n_trials,
             "n_success": self.n_success,
@@ -117,10 +155,24 @@ class KCBSResult:
             "trial_evals": list(self.trial_evals),
             "trial_success": list(self.trial_success),
             "trial_times": list(self.trial_times),
+            "raw_value": self.raw_value,
+            "orthogonality_residual": self.orthogonality_residual,
+            "penalty": self.penalty,
+            "penalty_weight": self.penalty_weight,
+            "max_adjacent_overlap": self.max_adjacent_overlap,
+            "optimizer_status": self.optimizer_status,
+            "optimizer_message": self.optimizer_message,
+            "optimizer_nit": self.optimizer_nit,
+            "optimizer_nfev": self.optimizer_nfev,
+            "optimizer_njev": self.optimizer_njev,
             "mean_trial_time": self.mean_trial_time,
             "median_evals": self.median_evals,
             "p95_evals": self.p95_evals,
         }
         if include_starts:
             d["trial_starts"] = [arr.tolist() for arr in self.trial_starts]
+            d["trial_terminal_params"] = [
+                None if arr is None else arr.tolist()
+                for arr in self.trial_terminal_params
+            ]
         return d

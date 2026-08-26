@@ -1,0 +1,28 @@
+profile: manuscript_equations_2026_05_reconstruction
+provenance_status: rendered_asset_recovered_but_raw_run_missing
+experiment: global_soft_occupancy
+seed: 123
+workers: -1
+require_complete_optimization: true
+output_dir: results/submitted_2026_05/figure_1
+plot_formats: [pdf, png]
+
+parameters:
+  p: 0.5
+  kappa_min: 0.1
+  kappa_max: 4.0
+  n_kappa: 100
+  n_steps: 100
+  n_samples: 500
+  soft_threshold_offset: 0.01
+  soft_width: 0.05
+  common_samples: false
+  kcbs:
+    constraint_policy: penalty_gate
+    n_trials: 3
+    score_kind: raw
+    optimizer_ftol: 1.0e-6
+    beta_threshold_offset: 0.0
+    clip_beta: true
+    max_adjacent_overlap: 1.0e-3
+    warm_start: false

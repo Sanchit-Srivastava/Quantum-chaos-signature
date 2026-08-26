@@ -1,0 +1,29 @@
+profile: manuscript_equations_2026_05
+experiment: hybrid_phase_space
+seed: 42
+workers: -1
+require_complete_optimization: true
+output_dir: results/submitted_2026_05/figure_2b
+figure_name: figure_2b
+plot_formats: [pdf, png]
+
+parameters:
+  p: 0.5
+  kappa: 0.1
+  n_steps: 200
+  resolution: 200
+  deduplicate_sphere: true
+  store_time_series: true
+  kcbs:
+    constraint_policy: penalty_gate
+    n_trials: 5
+    score_kind: raw
+    optimizer_ftol: 1.0e-6
+    beta_threshold_offset: 0.0
+    clip_beta: true
+    max_adjacent_overlap: 1.0e-3
+    warm_start: false
+  temporal:
+    tau_pair: 0.1
+    tau_alt: 0.1
+    alt_threshold: 0.5

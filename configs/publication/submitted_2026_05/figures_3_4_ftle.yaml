@@ -1,0 +1,22 @@
+profile: manuscript_equations_2026_05
+experiment: ftle_comparison
+seed: 42
+workers: -1
+output_dir: results/submitted_2026_05/figures_3_4
+plot_formats: [png, pdf]
+plot_dpi: 300
+
+inputs:
+  hybrid_data: results/submitted_2026_05/figure_2d/data.npz
+
+parameters:
+  p: 0.5
+  kappa: 2.5
+  hybrid_n_steps: 200
+  n_steps: 1000
+  transient: 100
+  ftle_threshold: 0.05
+  project_initial_tangent: false
+  sensitivity_thresholds: [0.03, 0.04, 0.05, 0.06, 0.07, 0.08, 0.09, 0.10]
+  detector_tau_values: [0.075, 0.1, 0.125, 0.15]
+  detector_eta_values: [0.4, 0.5, 0.6]

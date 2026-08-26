@@ -1,0 +1,14 @@
+profile: smoke
+experiment: optimizer_validation
+seed: 42
+workers: 1
+output_dir: results/smoke/optimizer_validation
+
+parameters:
+  optimizer_ftol: 1.0e-6
+  trials_per_known_state: 5
+  p: 0.5
+  kappa: 2.5
+  n_evolved_states: 2
+  max_time: 3
+  evolved_trials: 1

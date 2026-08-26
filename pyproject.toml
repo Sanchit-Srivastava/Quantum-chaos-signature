@@ -1,0 +1,13 @@
+[project]
+name = "quantum-chaos-signature"
+version = "0.1.0"
+description = "Reproduction code for contextuality and chaos in the quantum kicked top"
+requires-python = ">=3.11,<3.15"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+  "validation: scientific validation using full-resolution or archived data",
+  "experimental: exploratory or computationally heavy checks",
+]
+addopts = "-m 'not validation and not experimental'"
