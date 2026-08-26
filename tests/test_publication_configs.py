@@ -1,3 +1,4 @@
+from copy import deepcopy
 from pathlib import Path
 
 import pytest
@@ -160,6 +161,63 @@ def test_revision_review_global_config_is_the_approved_moderate_sweep():
     assert settings.warm_start is False
     assert "replication_tolerance" not in kcbs
     assert "minimum_replicates" not in kcbs
+
+
+def test_deferred_global_config_changes_only_requested_resolution_and_window():
+    baseline = load_config(
+        CONFIG_ROOT
+        / "revision_review/figure_1_global_79x200_feasible_slsqp.yaml"
+    )
+    deferred = load_config(
+        CONFIG_ROOT
+        / "revision_review/figure_1_global_100x500x150_feasible_slsqp.yaml"
+    )
+    params = deferred["parameters"]
+
+    expected = deepcopy(baseline)
+    expected["provenance_status"] = (
+        "deferred_refinement_requires_comparison_before_replacement"
+    )
+    expected["output_dir"] = (
+        "results/revision_review/"
+        "figure_1_global_100x500x150_feasible_slsqp"
+    )
+    expected["figure_name"] = (
+        "figure_1_global_100x500x150_feasible_slsqp"
+    )
+    expected["parameters"].update(
+        {"n_kappa": 100, "n_samples": 500, "n_steps": 150}
+    )
+    assert deferred == expected
+
+    assert deferred["profile"] == baseline["profile"]
+    assert deferred["provenance_status"] == (
+        "deferred_refinement_requires_comparison_before_replacement"
+    )
+    assert deferred["experiment"] == baseline["experiment"]
+    assert deferred["seed"] == baseline["seed"] == 123
+    assert deferred["workers"] == baseline["workers"] == 8
+    assert deferred["require_complete_optimization"] is False
+    assert deferred["output_dir"] == (
+        "results/revision_review/"
+        "figure_1_global_100x500x150_feasible_slsqp"
+    )
+    assert deferred["figure_name"] == (
+        "figure_1_global_100x500x150_feasible_slsqp"
+    )
+    assert params["p"] == baseline["parameters"]["p"] == 0.5
+    assert params["kappa_min"] == 0.1
+    assert params["kappa_max"] == 4.0
+    assert params["n_kappa"] == 100
+    assert (params["kappa_max"] - params["kappa_min"]) / (
+        params["n_kappa"] - 1
+    ) == pytest.approx(3.9 / 99)
+    assert params["n_samples"] == 500
+    assert params["n_steps"] == 150
+    assert params["common_samples"] is False
+    assert params["soft_threshold_offset"] == 0.01
+    assert params["soft_width"] == 0.05
+    assert params["kcbs"] == baseline["parameters"]["kcbs"]
 
 
 def test_feasible_policy_rejects_historical_score_shortcuts():
